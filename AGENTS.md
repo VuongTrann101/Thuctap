@@ -9,4 +9,5 @@ Dự án chính trong workspace này nằm tại `vnf-k8s-platform/` (Nền tả
   - Quy tắc chung cả workspace `Thuctap/` → ghi vào `AGENTS.md` gốc này.
   - Quy tắc chung riêng dự án → ghi vào `vnf-k8s-platform/AGENTS.md`.
   - Quy tắc riêng từng phần → ghi vào `<thư_mục>/AGENTS.md` tương ứng.
+- **Lỗi và kinh nghiệm:** Mỗi khi gặp lỗi hoặc rút ra kinh nghiệm mới, sau khi khắc phục phải ghi ngay thành 1 quy tắc ngắn (1–2 dòng) vào đúng tầng `AGENTS.md` tương ứng để tích lũy kiến thức và tránh lặp lại.
 - **Progressive Disclosure:** Chỉ đọc hướng dẫn con và skill trong `.agents/skills/` khi tác vụ liên quan trực tiếp; bỏ qua file nháp `test.txt` ở thư mục gốc.
