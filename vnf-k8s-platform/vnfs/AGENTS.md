@@ -13,3 +13,4 @@ Chỉ đọc file này khi sửa Dockerfile, entrypoint, luật iptables/tc, HAP
 2. **HAProxy DNS:** Đọc CoreDNS IP động từ `/etc/resolv.conf` lúc khởi động và giữ `init-addr last,libc,none`.
 3. **Bảo mật TLS 1.3:** Luôn giữ `ssl-min-ver TLSv1.3` trên cổng 8443 của vnf-lb.
 4. **Build và RAM:** Sau khi sửa code hoặc Dockerfile, chạy `vnfs/build-images.sh` để build và nạp vào k3s, sau đó đảm bảo dừng Docker.
+5. **Thứ tự luật iptables trong vnf-firewall:** Luôn đặt luật chặn IP đen và giới hạn `icmp --icmp-type echo-request` TRƯỚC luật `conntrack ESTABLISHED,RELATED` để tránh lách rate-limit bằng cùng một ICMP ID.
