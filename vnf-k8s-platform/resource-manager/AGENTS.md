@@ -1,10 +1,10 @@
-# `resource-manager/AGENTS.md` — Hướng Dẫn Con Tầng Điều Phối MAPE-K & Giám Sát
+# resource-manager/AGENTS.md — Hướng dẫn bộ điều phối MAPE-K
 
-Chỉ đọc file này khi sửa `controller.py`, RBAC, PromQL hoặc cấu hình `monitoring/` (`Prometheus`, `Grafana`).
+Chỉ đọc file này khi sửa `controller.py`, RBAC hoặc manifest trong `resource-manager/`.
 
 ## Quy tắc kỹ thuật
-1. **Giữ gọn bộ nhớ:** `controller.py` chỉ dùng thư viện chuẩn Python 3.11 (không cài thêm pip package nặng). Prometheus giữ `retention=24h` và chỉ lọc `cAdvisor` trong namespace `vnf-system`.
-2. **Đúng tên metric HAProxy:** Metric HAProxy 2.9 dùng nhãn `proxy` (không phải `frontend`), luôn lọc `haproxy_frontend_http_requests_total{proxy=~"http_in|https_in"}` để không đếm nhầm request scrape từ `proxy="stats"`.
-3. **Chống dao động (Anti-flapping):** Mọi thay đổi thuật toán scale phải duy trì đồng thời 3 lớp bảo vệ: **2 ngưỡng tách biệt** (`SCALE_OUT_RPS` vs `SCALE_IN_RPS`), **đếm chuỗi liên tiếp** (`STREAK`), và **thời gian chờ** (`COOLDOWN_SEC`).
-4. **Bảo mật tối thiểu quyền:** RBAC chỉ cấp quyền trên `deployments`, `deployments/scale`, `pods` trong namespace `vnf-system`.
-5. **Kiểm chứng bắt buộc:** Sau khi sửa `controller.py`, build lại `vnf-resource-manager:1.0`, rollout restart deployment và chạy lại `benchmarks/03-bench-autoscale.sh`.
+1. **Giữ gọn bộ nhớ:** `controller.py` chỉ dùng thư viện chuẩn Python 3 (không cài thêm gói ngoài nặng).
+2. **Đúng tên metric HAProxy:** Metric HAProxy 2.9 dùng nhãn `proxy` (không phải `frontend`), luôn lọc `haproxy_frontend_http_requests_total{proxy=~"http_in|https_in"}` để tránh đếm nhầm request từ `proxy="stats"`.
+3. **Chống dao động (Anti-flapping):** Duy trì đồng thời 3 lớp bảo vệ gồm 2 ngưỡng tách biệt (`SCALE_OUT_RPS`, `SCALE_IN_RPS`), đếm chuỗi liên tiếp (`STREAK`) và thời gian chờ (`COOLDOWN_SEC`).
+4. **Dừng Pod gọn dưới 1 giây:** Luôn xử lý `SIGTERM`/`SIGINT` trong `controller.py` và giữ `terminationGracePeriodSeconds: 5` để không can thiệp nhầm khi đối sánh với Kubernetes HPA.
+5. **Bảo mật và kiểm chứng:** RBAC chỉ cấp quyền tối thiểu trong namespace `vnf-system`; sau khi sửa `controller.py`, build lại image, rollout restart và chạy lại `03-bench-autoscale.sh` cùng `05-bench-mapek-vs-hpa.sh`.
