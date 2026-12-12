@@ -61,7 +61,7 @@ jobs:
           sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" || true
           sudo apt-get install -y -qq python3-matplotlib python3-docx openssl jq curl iproute2 iptables || \
             sudo apt-get install -y -qq python3-matplotlib openssl jq curl iproute2 iptables
-          for mod in overlay br_netfilter ip_tables iptable_filter iptable_nat sch_htb sch_tbf sch_netem; do
+          for mod in overlay br_netfilter ip_tables iptable_filter iptable_nat xt_limit xt_conntrack sch_htb sch_tbf sch_netem; do
             sudo modprobe "$mod" || echo "Note: $mod built-in or unavailable"
           done
           git config core.filemode false
