@@ -9,30 +9,68 @@ OUT_CSV="$RES_DIR/multinode_failover.csv"
 CLUSTER_NAME="vnf-3node"
 TMP_KCFG="/tmp/k3d-${CLUSTER_NAME}.kubeconfig"
 
-cleanup() {
+on_exit() {
+    local rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "--- FAILOVER DIAGNOSTICS (exit=$rc) ---"
+        k3d node list || true
+        kubectl get nodes,pods,svc,endpoints -A -o wide || true
+        kubectl get events -A --sort-by=.lastTimestamp | tail -n 30 || true
+    fi
     k3d cluster delete "$CLUSTER_NAME" >/dev/null 2>&1 || true
     rm -f "$TMP_KCFG"
 }
-trap cleanup EXIT
+trap on_exit EXIT
 
 echo "============================================================"
 echo " 9. BENCHMARKING 3-NODE CLUSTER & WORKER NODE FAILOVER"
 echo "============================================================"
 
-cleanup
+k3d cluster delete "$CLUSTER_NAME" >/dev/null 2>&1 || true
+rm -f "$TMP_KCFG"
 
 echo "[1/5] Creating 3-node k3s cluster via k3d (1 server + 2 worker agents)..."
 k3d cluster create "$CLUSTER_NAME" \
     --servers 1 \
     --agents 2 \
     --k3s-arg "--disable=traefik@server:*" \
-    --k3s-arg "--kube-controller-manager-arg=node-monitor-grace-period=10s@server:*" \
+    --k3s-arg "--kube-controller-manager-arg=node-monitor-grace-period=15s@server:*" \
     --k3s-arg "--kube-controller-manager-arg=node-monitor-period=2s@server:*" \
     --wait
 k3d kubeconfig get "$CLUSTER_NAME" > "$TMP_KCFG"
 export KUBECONFIG="$TMP_KCFG"
 
-kubectl wait --for=condition=Ready nodes --all --timeout=120s
+echo "Waiting for all 3 nodes to register and become Ready..."
+READY_OK=0
+for _ in $(seq 1 60); do
+    READY_CNT=$(kubectl get nodes --no-headers 2>/dev/null | awk '$2 ~ /^Ready/' | wc -l || echo 0)
+    if [ "${READY_CNT:-0}" -ge 3 ]; then
+        READY_OK=1
+        break
+    fi
+    sleep 2
+done
+if [ "$READY_OK" -ne 1 ]; then
+    echo "ERROR: Timed out waiting for 3 Ready nodes in k3d cluster."
+    kubectl get nodes -o wide || true
+    exit 1
+fi
+
+echo "Waiting for CoreDNS rollout..."
+kubectl -n kube-system rollout status deploy/coredns --timeout=120s
+
+SERVER_NODE=$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep -E 'server' | head -n 1 || true)
+AGENT_NODES=$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep -E 'agent' || true)
+if [ -z "$SERVER_NODE" ] || [ -z "$AGENT_NODES" ]; then
+    echo "ERROR: Could not discover server/agent nodes."
+    kubectl get nodes -o wide || true
+    exit 1
+fi
+
+kubectl label node "$SERVER_NODE" vnf-role=control --overwrite
+for w in $AGENT_NODES; do
+    kubectl label node "$w" vnf-role=worker --overwrite
+done
 kubectl get nodes -o wide
 
 echo "[2/5] Deploying probe client (control-plane) and vnf-backend-ha (worker-only)..."
@@ -43,18 +81,13 @@ metadata:
   name: failover-probe
   namespace: default
 spec:
-  affinity:
-    nodeAffinity:
-      requiredDuringSchedulingIgnoredDuringExecution:
-        nodeSelectorTerms:
-          - matchExpressions:
-              - key: node-role.kubernetes.io/control-plane
-                operator: Exists
+  nodeSelector:
+    vnf-role: control
   tolerations:
     - operator: Exists
   containers:
     - name: probe
-      image: busybox:1.36
+      image: nginx:1.27-alpine
       command: ["sh", "-c", "sleep infinity"]
 ---
 apiVersion: apps/v1
@@ -72,13 +105,8 @@ spec:
       labels:
         app: vnf-backend-ha
     spec:
-      affinity:
-        nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-              - matchExpressions:
-                  - key: node-role.kubernetes.io/control-plane
-                    operator: DoesNotExist
+      nodeSelector:
+        vnf-role: worker
       tolerations:
         - key: node.kubernetes.io/not-ready
           operator: Exists
@@ -118,10 +146,26 @@ kubectl wait --for=condition=Available deployment/vnf-backend-ha --timeout=120s
 
 OLD_POD=$(kubectl get pod -l app=vnf-backend-ha -o jsonpath='{.items[0].metadata.name}')
 FAILED_WORKER=$(kubectl get pod "$OLD_POD" -o jsonpath='{.spec.nodeName}')
+if [ -z "$FAILED_WORKER" ]; then
+    echo "ERROR: FAILED_WORKER is empty (pod=$OLD_POD)."
+    exit 1
+fi
 echo "Initial pod $OLD_POD running on worker: $FAILED_WORKER"
 
 echo "[3/5] Verifying baseline HTTP 200 across cluster..."
-kubectl exec failover-probe -- wget -qO- -T 3 http://vnf-backend-ha-svc.default.svc.cluster.local/ >/dev/null
+BASE_OK=0
+for _ in $(seq 1 30); do
+    if kubectl exec failover-probe -- timeout 3 wget -qO- http://vnf-backend-ha-svc.default.svc.cluster.local/ >/dev/null 2>&1; then
+        BASE_OK=1
+        break
+    fi
+    sleep 1
+done
+if [ "$BASE_OK" -ne 1 ]; then
+    echo "ERROR: Baseline HTTP probe failed after 30s."
+    kubectl get pods,svc,endpoints -o wide || true
+    exit 1
+fi
 echo "Baseline HTTP OK."
 
 echo "[4/5] Stopping worker node $FAILED_WORKER to simulate hardware failure..."
@@ -134,7 +178,7 @@ ELAPSED="0.00"
 for _ in $(seq 1 180); do
     NEW_POD=$(kubectl get pods -l app=vnf-backend-ha --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null | awk -v fail="$FAILED_WORKER" '$2 != fail && $3 == "True" {print $1; exit}')
     if [ -n "$NEW_POD" ]; then
-        if kubectl exec failover-probe -- wget -qO- -T 2 http://vnf-backend-ha-svc.default.svc.cluster.local/ >/dev/null 2>&1; then
+        if kubectl exec failover-probe -- timeout 3 wget -qO- http://vnf-backend-ha-svc.default.svc.cluster.local/ >/dev/null 2>&1; then
             T1=$(date +%s.%N)
             FAILOVER_WORKER=$(kubectl get pod "$NEW_POD" -o jsonpath='{.spec.nodeName}')
             ELAPSED=$(python3 -c "print(f'{float(${T1}) - float(${T0}):.2f}')")
