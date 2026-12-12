@@ -12,3 +12,4 @@ Chỉ đọc file này khi chạy, sửa hoặc bổ sung kịch bản đo đạ
    - `05-bench-mapek-vs-hpa.sh`: Phải chờ xóa hoàn toàn Pod `vnf-resource-manager` trước Pha HPA và xác minh `vnf-backend` giữ nguyên 1 replica ở Pha HPA.
    - `06-generate-charts.py`: Xuất đủ 4 biểu đồ PNG 220 DPI, 4 SVG và bảng tiếng Việt sạch trong `benchmarks/results/SUMMARY.md`.
 3. **Đồng bộ kết quả:** Khi chạy trên WSL2, luôn chép `~/vnf-k8s-platform/benchmarks/results/*` về Windows.
+4. **Kiểm thử ICMP flood (`01-verify-sfc.sh`):** Luôn nạp sẵn `xt_limit` trên host và phát đủ > 300 gói trong < 0.5s (`ping -f` hoặc nhiều luồng song song) để vượt chắc chắn ngưỡng `burst 100 + 50/s`.
