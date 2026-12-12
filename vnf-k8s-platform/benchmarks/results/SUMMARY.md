@@ -1,6 +1,6 @@
 # Tổng hợp kết quả thực nghiệm (vnf-k8s-platform)
 
-Cập nhật tự động từ dữ liệu CSV thực nghiệm lúc 2026-12-12 16:12:13 UTC (bộ vẽ: matplotlib PNG+SVG).
+Cập nhật tự động từ dữ liệu CSV thực nghiệm lúc 2026-12-12 17:15:44 UTC (bộ vẽ: matplotlib PNG+SVG).
 
 ## 1. Định hình băng thông QoS với Linux tc (TBF) trên vnf-firewall
 
