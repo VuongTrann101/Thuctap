@@ -1,10 +1,10 @@
 # Tổng hợp kết quả thực nghiệm (vnf-k8s-platform)
 
-Cập nhật tự động từ dữ liệu CSV thực nghiệm lúc 2026-12-12 16:09:07 UTC (bộ vẽ: pure-Python SVG).
+Cập nhật tự động từ dữ liệu CSV thực nghiệm lúc 2026-12-12 16:12:13 UTC (bộ vẽ: matplotlib PNG+SVG).
 
 ## 1. Định hình băng thông QoS với Linux tc (TBF) trên vnf-firewall
 
-![QoS Throughput](charts/01_qos_throughput.svg)
+![QoS Throughput](charts/01_qos_throughput.png)
 
 | Chế độ | Ngưỡng (Mbps) | Đầu gửi (Mbps) | Đầu nhận (Mbps) | Gói gửi lại |
 | --- | --- | --- | --- | --- |
@@ -15,7 +15,7 @@ Cập nhật tự động từ dữ liệu CSV thực nghiệm lúc 2026-12-12 1
 
 ## 2. Co giãn tài nguyên khép kín MAPE-K và chống dao động
 
-![MAPE-K Autoscaling](charts/02_mapek_autoscale.svg)
+![MAPE-K Autoscaling](charts/02_mapek_autoscale.png)
 
 | Giây | Giai đoạn | Tốc độ (RPS) | LB mục tiêu | LB sẵn sàng | Backend mục tiêu | Backend sẵn sàng |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -48,7 +48,7 @@ Cập nhật tự động từ dữ liệu CSV thực nghiệm lúc 2026-12-12 1
 
 ## 3. Tự phục hồi sự cố (Self-Healing MTTR) khi xóa nóng Pod VNF
 
-![Self-Healing MTTR](charts/03_self_healing_mttr.svg)
+![Self-Healing MTTR](charts/03_self_healing_mttr.png)
 
 | VNF mục tiêu | Loại sự cố | Pod bị xóa | Thời gian khôi phục (s) | Trạng thái |
 | --- | --- | --- | --- | --- |
@@ -58,7 +58,7 @@ Cập nhật tự động từ dữ liệu CSV thực nghiệm lúc 2026-12-12 1
 
 ## 4. Đối sánh Custom MAPE-K (Network RPS) và Kubernetes HPA (CPU%)
 
-![MAPE-K vs HPA](charts/04_mapek_vs_hpa.svg)
+![MAPE-K vs HPA](charts/04_mapek_vs_hpa.png)
 
 | Bộ điều khiển | Giây | Tốc độ (RPS) | CPU (mCPU) | CPU (%) | Replica LB | Replica Backend |
 | --- | --- | --- | --- | --- | --- | --- |
