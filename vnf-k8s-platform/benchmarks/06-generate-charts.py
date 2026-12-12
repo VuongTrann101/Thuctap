@@ -76,6 +76,16 @@ COLUMN_LABELS = {
     "mitigation_seconds": "Thời gian chặn (s)",
     "http_after_ban": "HTTP sau chặn",
     "legit_client_http": "HTTP khách hợp lệ",
+    "engine": "Bộ lọc gói",
+    "blocked_port23": "Chặn cổng 23",
+    "blocked_blacklist": "Chặn IP đen",
+    "measured_mbps": "Thông lượng (Mbps)",
+    "host_cpu_pct": "CPU host (%)",
+    "cluster_nodes": "Số node cụm",
+    "failed_worker": "Worker bị tắt",
+    "failover_worker": "Worker dự phòng",
+    "eviction_toleration_sec": "Ngưỡng phát hiện (s)",
+    "failover_seconds": "Thời gian chuyển đổi (s)",
 }
 
 
@@ -567,6 +577,55 @@ def generate_mapek_diagram() -> str | None:
     return "charts/00_mapek_loop.png"
 
 
+def generate_xdp_chart(rows: list[dict[str, str]]) -> str | None:
+    if not rows:
+        return None
+    label_map = {
+        "iptables": "iptables (Netfilter)",
+        "ebpf_xdp": "eBPF / XDP (Driver)",
+    }
+    labels = [label_map.get(r["engine"], r["engine"]) for r in rows]
+    mbps = [float(r["measured_mbps"]) for r in rows]
+    cpu = [float(r.get("host_cpu_pct", 0.0)) for r in rows]
+
+    svg_path = CHARTS_DIR / "05_xdp_vs_iptables.svg"
+    png_path = CHARTS_DIR / "05_xdp_vs_iptables.png"
+
+    if HAS_MPL:
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.4, 4.2), dpi=200)
+        b1 = ax1.bar(labels, mbps, width=0.45, color=["#f59e0b", "#2563eb"][: len(labels)])
+        ax1.set_title("Packet Filtering Throughput (Mbps)", fontsize=11, fontweight="bold")
+        ax1.set_ylabel("Throughput (Mbps)")
+        ax1.grid(axis="y", linestyle="--", alpha=0.4)
+        for bar in b1:
+            v = bar.get_height()
+            ax1.annotate(f"{v:.0f}", xy=(bar.get_x() + bar.get_width() / 2, v), xytext=(0, 3), textcoords="offset points", ha="center", fontweight="bold")
+
+        b2 = ax2.bar(labels, cpu, width=0.45, color=["#ef4444", "#10b981"][: len(labels)])
+        ax2.set_title("Host CPU Utilization (%)", fontsize=11, fontweight="bold")
+        ax2.set_ylabel("Host CPU (%)")
+        ax2.grid(axis="y", linestyle="--", alpha=0.4)
+        for bar in b2:
+            v = bar.get_height()
+            ax2.annotate(f"{v:.1f}%", xy=(bar.get_x() + bar.get_width() / 2, v), xytext=(0, 3), textcoords="offset points", ha="center", fontweight="bold")
+
+        fig.suptitle("So sánh hiệu năng lọc gói: iptables vs eBPF/XDP", fontsize=12.5, fontweight="bold")
+        fig.tight_layout()
+        fig.savefig(png_path, dpi=220)
+        fig.savefig(svg_path)
+        plt.close(fig)
+        return "charts/05_xdp_vs_iptables.png"
+
+    svg_bar_chart(
+        svg_path,
+        "Packet Filtering Comparison: iptables vs eBPF/XDP",
+        "Throughput (Mbps)",
+        labels,
+        [("Throughput (Mbps)", mbps, "#2563eb")],
+    )
+    return "charts/05_xdp_vs_iptables.svg"
+
+
 def main() -> None:
     CHARTS_DIR.mkdir(parents=True, exist_ok=True)
     generate_architecture_diagram()
@@ -577,11 +636,14 @@ def main() -> None:
     mttr_rows = read_csv_dicts(RES_DIR / "self_healing_mttr.csv")
     cmp_rows = read_csv_dicts(RES_DIR / "mapek_vs_hpa.csv")
     sec_rows = read_csv_dicts(RES_DIR / "security_mitigation.csv")
+    xdp_rows = read_csv_dicts(RES_DIR / "xdp_vs_iptables.csv")
+    mn_rows = read_csv_dicts(RES_DIR / "multinode_failover.csv")
 
     c1 = generate_qos_chart(qos_rows)
     c2 = generate_autoscale_chart(auto_rows)
     c3 = generate_mttr_chart(mttr_rows)
     c4 = generate_comparison_chart(cmp_rows)
+    c5 = generate_xdp_chart(xdp_rows)
 
     now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     backend_label = "matplotlib PNG+SVG" if HAS_MPL else "pure-Python SVG"
@@ -617,6 +679,18 @@ def main() -> None:
 
     if sec_rows:
         md.extend(["## 5. Tự phòng thủ vòng kín chống quét cổng (Mini-SOAR)", "", format_md_table(sec_rows), ""])
+
+    if xdp_rows:
+        md.extend(["## 6. So sánh hiệu năng lọc gói eBPF/XDP và iptables", ""])
+        if c5:
+            md.extend([f"![eBPF/XDP vs iptables]({c5})", ""])
+        md.extend([format_md_table(xdp_rows), ""])
+
+    if mn_rows:
+        md.extend(["## 7. Thử nghiệm cụm 3 node và tự phục hồi khi mất Worker Node", "", format_md_table(mn_rows), ""])
+
+    if (CHARTS_DIR / "06_grafana_dashboard.png").exists():
+        md.extend(["## 8. Ảnh chụp giao diện Grafana Dashboard thực tế", "", "![Grafana Dashboard](charts/06_grafana_dashboard.png)", ""])
 
     summary_path = RES_DIR / "SUMMARY.md"
     summary_path.write_text("\n".join(md), encoding="utf-8")
