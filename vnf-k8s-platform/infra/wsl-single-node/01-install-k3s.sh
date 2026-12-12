@@ -8,7 +8,7 @@ if ! modprobe sch_tbf 2>/dev/null; then
     apt-get update -qq
     apt-get install -y -qq "linux-modules-extra-$(uname -r)" || true
 fi
-for mod in overlay br_netfilter ip_tables iptable_filter iptable_nat sch_htb sch_tbf sch_netem; do
+for mod in overlay br_netfilter ip_tables iptable_filter iptable_nat xt_limit xt_conntrack sch_htb sch_tbf sch_netem; do
     modprobe "$mod" || echo "Warning: modprobe $mod returned non-zero (may be built-in)"
 done
 
