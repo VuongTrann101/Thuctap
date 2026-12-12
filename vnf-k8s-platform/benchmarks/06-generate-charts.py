@@ -1,0 +1,429 @@
+#!/usr/bin/env python3
+"""
+Generate publication-ready academic charts (PNG + SVG) and SUMMARY.md
+from VNF-K8s-Platform experimental CSV results.
+Uses matplotlib when available, with a zero-dependency SVG fallback.
+"""
+
+from __future__ import annotations
+
+import csv
+import datetime
+import html
+import pathlib
+from typing import Any
+
+BASE_DIR = pathlib.Path(__file__).resolve().parent
+RES_DIR = BASE_DIR / "results"
+CHARTS_DIR = RES_DIR / "charts"
+
+try:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    HAS_MPL = True
+except ImportError:
+    HAS_MPL = False
+
+
+def read_csv_dicts(path: pathlib.Path) -> list[dict[str, str]]:
+    if not path.exists():
+        return []
+    with path.open("r", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def svg_bar_chart(
+    out_svg: pathlib.Path,
+    title: str,
+    ylabel: str,
+    labels: list[str],
+    series: list[tuple[str, list[float], str]],
+) -> None:
+    w, h = 760, 420
+    ml, mr, mt, mb = 75, 30, 60, 75
+    pw, ph = w - ml - mr, h - mt - mb
+    max_val = max([v for _, vals, _ in series for v in vals] + [1.0]) * 1.15
+
+    lines = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">',
+        '<rect width="100%" height="100%" fill="#ffffff"/>',
+        f'<text x="{w/2:.0f}" y="32" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="bold" fill="#1e293b">{html.escape(title)}</text>',
+        f'<text x="20" y="{mt + ph/2:.0f}" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#475569" transform="rotate(-90 20 {mt + ph/2:.0f})">{html.escape(ylabel)}</text>',
+    ]
+    for i in range(6):
+        val = max_val * i / 5.0
+        y = mt + ph - (ph * i / 5.0)
+        lines.append(f'<line x1="{ml}" y1="{y:.1f}" x2="{ml+pw}" y2="{y:.1f}" stroke="#e2e8f0" stroke-width="1"/>')
+        lines.append(f'<text x="{ml-8}" y="{y+4:.1f}" text-anchor="end" font-family="sans-serif" font-size="11" fill="#64748b">{val:.1f}</text>')
+
+    n_groups = max(1, len(labels))
+    n_ser = max(1, len(series))
+    gw = pw / n_groups
+    bw = min(48.0, (gw * 0.7) / n_ser)
+
+    for gi, lbl in enumerate(labels):
+        gx = ml + gi * gw + (gw - bw * n_ser) / 2.0
+        for si, (_, vals, color) in enumerate(series):
+            v = vals[gi] if gi < len(vals) else 0.0
+            bh = (v / max_val) * ph
+            bx = gx + si * bw
+            by = mt + ph - bh
+            lines.append(f'<rect x="{bx:.1f}" y="{by:.1f}" width="{bw-4:.1f}" height="{bh:.1f}" fill="{color}" rx="3"/>')
+            lines.append(f'<text x="{bx + (bw-4)/2:.1f}" y="{by-6:.1f}" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="bold" fill="#1e293b">{v:.2f}</text>')
+        lines.append(f'<text x="{ml + gi*gw + gw/2:.1f}" y="{mt+ph+24}" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#334155">{html.escape(lbl)}</text>')
+
+    for si, (sname, _, color) in enumerate(series):
+        lx = ml + si * 190
+        ly = h - 22
+        lines.append(f'<rect x="{lx}" y="{ly-10}" width="12" height="12" fill="{color}" rx="2"/>')
+        lines.append(f'<text x="{lx+18}" y="{ly}" font-family="sans-serif" font-size="12" fill="#334155">{html.escape(sname)}</text>')
+
+    lines.append(f'<line x1="{ml}" y1="{mt}" x2="{ml}" y2="{mt+ph}" stroke="#94a3b8" stroke-width="1.5"/>')
+    lines.append(f'<line x1="{ml}" y1="{mt+ph}" x2="{ml+pw}" y2="{mt+ph}" stroke="#94a3b8" stroke-width="1.5"/>')
+    lines.append("</svg>")
+    out_svg.write_text("\n".join(lines), encoding="utf-8")
+
+
+def svg_line_chart(
+    out_svg: pathlib.Path,
+    title: str,
+    xlabel: str,
+    ylabel: str,
+    xs: list[float],
+    series: list[tuple[str, list[float], str]],
+) -> None:
+    w, h = 780, 420
+    ml, mr, mt, mb = 75, 35, 60, 75
+    pw, ph = w - ml - mr, h - mt - mb
+    max_x = max(xs + [1.0])
+    min_x = min(xs + [0.0])
+    span_x = max(1.0, max_x - min_x)
+    max_y = max([v for _, vals, _ in series for v in vals] + [1.0]) * 1.15
+
+    lines = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">',
+        '<rect width="100%" height="100%" fill="#ffffff"/>',
+        f'<text x="{w/2:.0f}" y="32" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="bold" fill="#1e293b">{html.escape(title)}</text>',
+        f'<text x="{ml + pw/2:.0f}" y="{h-36}" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#475569">{html.escape(xlabel)}</text>',
+        f'<text x="20" y="{mt + ph/2:.0f}" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#475569" transform="rotate(-90 20 {mt + ph/2:.0f})">{html.escape(ylabel)}</text>',
+    ]
+    for i in range(6):
+        val = max_y * i / 5.0
+        y = mt + ph - (ph * i / 5.0)
+        lines.append(f'<line x1="{ml}" y1="{y:.1f}" x2="{ml+pw}" y2="{y:.1f}" stroke="#e2e8f0" stroke-width="1"/>')
+        lines.append(f'<text x="{ml-8}" y="{y+4:.1f}" text-anchor="end" font-family="sans-serif" font-size="11" fill="#64748b">{val:.1f}</text>')
+
+    for xv in xs[:: max(1, len(xs) // 8)]:
+        px = ml + ((xv - min_x) / span_x) * pw
+        lines.append(f'<text x="{px:.1f}" y="{mt+ph+18}" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#64748b">{xv:.0f}</text>')
+
+    for sname, vals, color in series:
+        pts = []
+        for xv, yv in zip(xs, vals):
+            px = ml + ((xv - min_x) / span_x) * pw
+            py = mt + ph - (yv / max_y) * ph
+            pts.append(f"{px:.1f},{py:.1f}")
+        if pts:
+            lines.append(f'<polyline fill="none" stroke="{color}" stroke-width="2.5" points="{" ".join(pts)}"/>')
+            for pt in pts:
+                cx, cy = pt.split(",")
+                lines.append(f'<circle cx="{cx}" cy="{cy}" r="3.5" fill="{color}"/>')
+
+    for si, (sname, _, color) in enumerate(series):
+        lx = ml + si * 220
+        ly = h - 14
+        lines.append(f'<rect x="{lx}" y="{ly-10}" width="14" height="4" fill="{color}"/>')
+        lines.append(f'<text x="{lx+20}" y="{ly-4}" font-family="sans-serif" font-size="12" fill="#334155">{html.escape(sname)}</text>')
+
+    lines.append(f'<line x1="{ml}" y1="{mt}" x2="{ml}" y2="{mt+ph}" stroke="#94a3b8" stroke-width="1.5"/>')
+    lines.append(f'<line x1="{ml}" y1="{mt+ph}" x2="{ml+pw}" y2="{mt+ph}" stroke="#94a3b8" stroke-width="1.5"/>')
+    lines.append("</svg>")
+    out_svg.write_text("\n".join(lines), encoding="utf-8")
+
+
+def generate_qos_chart(rows: list[dict[str, str]]) -> str | None:
+    if not rows:
+        return None
+    label_map = {
+        "baseline_unlimited": "Baseline (Unlimited)",
+        "tc_tbf_50mbit": "tc TBF 50 Mbps",
+        "tc_tbf_10mbit": "tc TBF 10 Mbps",
+    }
+    labels = [label_map.get(r["mode"], r["mode"]) for r in rows]
+    sender = [float(r["measured_sender_mbps"]) for r in rows]
+    receiver = [float(r["measured_receiver_mbps"]) for r in rows]
+
+    svg_path = CHARTS_DIR / "01_qos_throughput.svg"
+    png_path = CHARTS_DIR / "01_qos_throughput.png"
+
+    if HAS_MPL:
+        fig, ax = plt.subplots(figsize=(8.2, 4.6), dpi=200)
+        x = list(range(len(labels)))
+        width = 0.34
+        b1 = ax.bar([i - width / 2 for i in x], sender, width, label="Sender Throughput (Mbps)", color="#2563eb")
+        b2 = ax.bar([i + width / 2 for i in x], receiver, width, label="Receiver Throughput (Mbps)", color="#10b981")
+        ax.set_title("Linux tc (TBF) QoS Traffic Shaping on VNF-Firewall Data Plane", fontsize=12, fontweight="bold")
+        ax.set_ylabel("Throughput (Mbps)")
+        ax.set_xticks(x)
+        ax.set_xticklabels(labels)
+        ax.grid(axis="y", linestyle="--", alpha=0.4)
+        ax.legend()
+        for bars in (b1, b2):
+            for bar in bars:
+                val = bar.get_height()
+                ax.annotate(
+                    f"{val:.1f}",
+                    xy=(bar.get_x() + bar.get_width() / 2, val),
+                    xytext=(0, 3),
+                    textcoords="offset points",
+                    ha="center",
+                    fontsize=8.5,
+                )
+        fig.tight_layout()
+        fig.savefig(png_path, dpi=220)
+        fig.savefig(svg_path)
+        plt.close(fig)
+        return "charts/01_qos_throughput.png"
+
+    svg_bar_chart(
+        svg_path,
+        "Linux tc (TBF) QoS Traffic Shaping on VNF-Firewall Data Plane",
+        "Throughput (Mbps)",
+        labels,
+        [("Sender (Mbps)", sender, "#2563eb"), ("Receiver (Mbps)", receiver, "#10b981")],
+    )
+    return "charts/01_qos_throughput.svg"
+
+
+def generate_autoscale_chart(rows: list[dict[str, str]]) -> str | None:
+    if not rows:
+        return None
+    xs = [float(r["elapsed_sec"]) for r in rows]
+    rps = [float(r["observed_rps"]) for r in rows]
+    lb_rep = [float(r["vnf_lb_ready"]) for r in rows]
+    be_rep = [float(r["vnf_backend_ready"]) for r in rows]
+
+    svg_path = CHARTS_DIR / "02_mapek_autoscale.svg"
+    png_path = CHARTS_DIR / "02_mapek_autoscale.png"
+
+    if HAS_MPL:
+        fig, ax1 = plt.subplots(figsize=(8.6, 4.6), dpi=200)
+        ax2 = ax1.twinx()
+        l1 = ax1.plot(xs, rps, color="#2563eb", marker="o", linewidth=2.2, label="Observed L7 Traffic (RPS)")
+        ax1.axhline(30.0, color="#ef4444", linestyle="--", linewidth=1.1, label="Scale-Out Threshold (30 RPS)")
+        ax1.axhline(10.0, color="#64748b", linestyle=":", linewidth=1.1, label="Scale-In Threshold (10 RPS)")
+        l2 = ax2.step(xs, lb_rep, where="post", color="#10b981", linewidth=2.2, label="vnf-lb Ready Replicas")
+        l3 = ax2.step(xs, be_rep, where="post", color="#f59e0b", linestyle="--", linewidth=2.0, label="vnf-backend Ready Replicas")
+
+        ax1.set_title("MAPE-K Closed-Loop Auto-Scaling & Anti-Flapping Cooldown", fontsize=12, fontweight="bold")
+        ax1.set_xlabel("Elapsed Time (seconds)")
+        ax1.set_ylabel("Observed HTTP/HTTPS Rate (RPS)", color="#2563eb")
+        ax2.set_ylabel("Active Pod Replicas", color="#059669")
+        ax2.set_ylim(0, 4.6)
+        ax2.set_yticks([1, 2, 3, 4])
+        ax1.grid(True, linestyle="--", alpha=0.35)
+
+        handles1, labels1 = ax1.get_legend_handles_labels()
+        handles2, labels2 = ax2.get_legend_handles_labels()
+        ax1.legend(handles1 + handles2, labels1 + labels2, loc="upper right", fontsize=8.5)
+        fig.tight_layout()
+        fig.savefig(png_path, dpi=220)
+        fig.savefig(svg_path)
+        plt.close(fig)
+        return "charts/02_mapek_autoscale.png"
+
+    svg_line_chart(
+        svg_path,
+        "MAPE-K Closed-Loop Auto-Scaling (RPS & Replicas x50)",
+        "Elapsed Time (seconds)",
+        "RPS / Scaled Replicas",
+        xs,
+        [
+            ("Observed RPS", rps, "#2563eb"),
+            ("vnf-lb Replicas (x50)", [v * 50 for v in lb_rep], "#10b981"),
+        ],
+    )
+    return "charts/02_mapek_autoscale.svg"
+
+
+def generate_mttr_chart(rows: list[dict[str, str]]) -> str | None:
+    if not rows:
+        return None
+    labels = [r["target_vnf"] for r in rows]
+    mttr = [float(r["recovery_seconds"]) for r in rows]
+
+    svg_path = CHARTS_DIR / "03_self_healing_mttr.svg"
+    png_path = CHARTS_DIR / "03_self_healing_mttr.png"
+
+    if HAS_MPL:
+        fig, ax = plt.subplots(figsize=(7.2, 4.3), dpi=200)
+        bars = ax.bar(labels, mttr, width=0.42, color=["#f97316", "#0ea5e9"][: len(labels)])
+        ax.set_title("VNF Fault Injection & Self-Healing Recovery Time (MTTR)", fontsize=12, fontweight="bold")
+        ax.set_ylabel("End-to-End HTTP 200 Recovery Time (seconds)")
+        ax.grid(axis="y", linestyle="--", alpha=0.4)
+        for bar in bars:
+            val = bar.get_height()
+            ax.annotate(
+                f"{val:.2f} s",
+                xy=(bar.get_x() + bar.get_width() / 2, val),
+                xytext=(0, 4),
+                textcoords="offset points",
+                ha="center",
+                fontweight="bold",
+            )
+        fig.tight_layout()
+        fig.savefig(png_path, dpi=220)
+        fig.savefig(svg_path)
+        plt.close(fig)
+        return "charts/03_self_healing_mttr.png"
+
+    svg_bar_chart(
+        svg_path,
+        "VNF Fault Injection & Self-Healing Recovery Time (MTTR)",
+        "Recovery Time (seconds)",
+        labels,
+        [("End-to-End HTTP 200 MTTR (s)", mttr, "#0ea5e9")],
+    )
+    return "charts/03_self_healing_mttr.svg"
+
+
+def generate_comparison_chart(rows: list[dict[str, str]]) -> str | None:
+    if not rows:
+        return None
+    hpa_rows = [r for r in rows if r["controller"] == "k8s_hpa_cpu"]
+    mapek_rows = [r for r in rows if r["controller"] == "custom_mapek_rps"]
+    if not hpa_rows or not mapek_rows:
+        return None
+
+    xs = [float(r["elapsed_sec"]) for r in mapek_rows]
+    hpa_rep = [float(r["vnf_lb_replicas"]) for r in hpa_rows]
+    mapek_rep = [float(r["vnf_lb_replicas"]) for r in mapek_rows]
+    hpa_cpu = [float(r["cpu_utilization_pct"]) for r in hpa_rows]
+    mapek_rps = [float(r["observed_rps"]) for r in mapek_rows]
+
+    svg_path = CHARTS_DIR / "04_mapek_vs_hpa.svg"
+    png_path = CHARTS_DIR / "04_mapek_vs_hpa.png"
+
+    if HAS_MPL:
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.5, 4.4), dpi=200)
+        ax1.step(xs, mapek_rep, where="post", color="#10b981", linewidth=2.4, marker="o", label="Custom MAPE-K (Network RPS)")
+        ax1.step(
+            [float(r["elapsed_sec"]) for r in hpa_rows],
+            hpa_rep,
+            where="post",
+            color="#ef4444",
+            linestyle="--",
+            linewidth=2.2,
+            marker="s",
+            label="Default K8s HPA (CPU >= 60%)",
+        )
+        ax1.set_title("Scaling Responsiveness (vnf-lb Replicas)", fontsize=11, fontweight="bold")
+        ax1.set_xlabel("Elapsed Load Time (seconds)")
+        ax1.set_ylabel("Desired Replicas")
+        ax1.set_ylim(0.5, 4.5)
+        ax1.set_yticks([1, 2, 3, 4])
+        ax1.grid(True, linestyle="--", alpha=0.4)
+        ax1.legend(fontsize=8.5)
+
+        ax2.plot(xs, mapek_rps, color="#2563eb", marker="o", linewidth=2.0, label="Observed L7 Traffic (RPS)")
+        ax2.plot(
+            [float(r["elapsed_sec"]) for r in hpa_rows],
+            hpa_cpu,
+            color="#f59e0b",
+            marker="^",
+            linestyle="--",
+            linewidth=2.0,
+            label="HAProxy CPU Utilization (%)",
+        )
+        ax2.axhline(60.0, color="#ef4444", linestyle=":", linewidth=1.2, label="HPA 60% CPU Trigger")
+        ax2.set_title("Telemetry Signal: L7 RPS vs Low CPU% on I/O VNF", fontsize=11, fontweight="bold")
+        ax2.set_xlabel("Elapsed Load Time (seconds)")
+        ax2.set_ylabel("RPS / CPU Utilization (%)")
+        ax2.grid(True, linestyle="--", alpha=0.4)
+        ax2.legend(fontsize=8.5)
+
+        fig.suptitle("Comparative Evaluation: Custom MAPE-K vs Default Kubernetes HPA", fontsize=12.5, fontweight="bold")
+        fig.tight_layout()
+        fig.savefig(png_path, dpi=220)
+        fig.savefig(svg_path)
+        plt.close(fig)
+        return "charts/04_mapek_vs_hpa.png"
+
+    svg_line_chart(
+        svg_path,
+        "Comparative Evaluation: Custom MAPE-K vs Default Kubernetes HPA (Replicas)",
+        "Elapsed Load Time (seconds)",
+        "vnf-lb Replicas",
+        xs,
+        [
+            ("Custom MAPE-K (Network RPS)", mapek_rep, "#10b981"),
+            ("Default K8s HPA (CPU >= 60%)", hpa_rep[: len(xs)], "#ef4444"),
+        ],
+    )
+    return "charts/04_mapek_vs_hpa.svg"
+
+
+def format_md_table(rows: list[dict[str, str]]) -> str:
+    if not rows:
+        return "_Chưa có dữ liệu._\n"
+    headers = list(rows[0].keys())
+    out = [
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join(["---"] * len(headers)) + " |",
+    ]
+    for r in rows:
+        out.append("| " + " | ".join(str(r.get(h, "")) for h in headers) + " |")
+    return "\n".join(out) + "\n"
+
+
+def main() -> None:
+    CHARTS_DIR.mkdir(parents=True, exist_ok=True)
+    qos_rows = read_csv_dicts(RES_DIR / "qos_throughput.csv")
+    auto_rows = read_csv_dicts(RES_DIR / "autoscale_timeseries.csv")
+    mttr_rows = read_csv_dicts(RES_DIR / "self_healing_mttr.csv")
+    cmp_rows = read_csv_dicts(RES_DIR / "mapek_vs_hpa.csv")
+
+    c1 = generate_qos_chart(qos_rows)
+    c2 = generate_autoscale_chart(auto_rows)
+    c3 = generate_mttr_chart(mttr_rows)
+    c4 = generate_comparison_chart(cmp_rows)
+
+    now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    md: list[str] = [
+        "# Tổng Hợp Kết Quả Thực Nghiệm Tự Động (`vnf-k8s-platform`)",
+        "",
+        f"> Cập nhật tự động từ dữ liệu CSV thực nghiệm lúc **{now_utc}** (Backend đồ họa: `{'matplotlib PNG+SVG' if HAS_MPL else 'pure-Python SVG'}`).",
+        "",
+        "## 1. Định Hình Băng Thông QoS Với Linux `tc (TBF)` Trên `vnf-firewall`",
+        "",
+    ]
+    if c1:
+        md.extend([f"![QoS Throughput]({c1})", ""])
+    md.extend([format_md_table(qos_rows), ""])
+
+    md.extend(["## 2. Co Giãn Tài Nguyên Khép Kín `MAPE-K` & Chống Dao Động (Anti-Flapping)", ""])
+    if c2:
+        md.extend([f"![MAPE-K Autoscaling]({c2})", ""])
+    md.extend([format_md_table(auto_rows), ""])
+
+    md.extend(["## 3. Tự Phục Hồi Sự Cố (Self-Healing MTTR) Khi Xóa Nóng Pod VNF", ""])
+    if c3:
+        md.extend([f"![Self-Healing MTTR]({c3})", ""])
+    md.extend([format_md_table(mttr_rows), ""])
+
+    if cmp_rows:
+        md.extend(["## 4. Đối Sánh `Custom MAPE-K (Network RPS)` vs `Kubernetes HPA (CPU%)`", ""])
+        if c4:
+            md.extend([f"![MAPE-K vs HPA]({c4})", ""])
+        md.extend([format_md_table(cmp_rows), ""])
+
+    summary_path = RES_DIR / "SUMMARY.md"
+    summary_path.write_text("\n".join(md), encoding="utf-8")
+    print(f"Generated charts in {CHARTS_DIR} and summary report at {summary_path}")
+
+
+if __name__ == "__main__":
+    main()

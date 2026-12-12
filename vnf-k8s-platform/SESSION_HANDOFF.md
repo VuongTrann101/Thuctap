@@ -17,8 +17,8 @@
 - **Tài liệu & Quy trình (`docs/`, `AGENTS.md`, `.agents/skills/`):** Đủ bộ `docs/00`–`03`, báo cáo `Bao_cao_Do_an_Tot_nghiep_VNF_K8s.docx`, và quy tắc bàn giao phiên tiếng Việt bắt buộc trong `AGENTS.md`.
 
 ## 3. Sự cố đã xử lý trong phiên
-- **Lỗi Cloud CI lần chạy `48990708961`:** Bước triển khai `k3s` + `Multus` + VNF thành công, nhưng `01-verify-sfc.sh` timeout (exit code `28`) do Docker cài sẵn trên runner `ubuntu-24.04` đặt `iptables -P FORWARD DROP` kết hợp `br_netfilter` làm chặn gói tin qua các bridge Multus (`br-access`, `br-mid`, `br-core`).
-- **Cách đã vá:** Bổ sung rule `iptables` / `iptables-legacy` cho phép `-i`/`-o` trên `br-access`, `br-mid`, `br-core` vào `infra/wsl-single-node/01-install-k3s.sh` và `scripts/deploy-all-wsl.sh` (chạy lại ngay sau khi `build-images.sh` bật/tắt Docker), đồng thời bổ sung log kiểm tra mạng vào `.github/workflows/vnf-cloud-benchmark.yml`.
+- **Lỗi Cloud CI lần chạy `48990708961`:** `01-verify-sfc.sh` timeout (exit code `28`) do Docker trên `ubuntu-24.04` đặt `iptables -P FORWARD DROP` chặn bridge Multus (`br-*`) → đã vá rule `FORWARD`/`DOCKER-USER` trong `01-install-k3s.sh`, `build-images.sh`, `deploy-all-wsl.sh`.
+- **Xác minh lần chạy `48991633669`:** Đã **PASS toàn bộ** Deploy `k3s` + `Multus` + 4 bài benchmark `01`–`04` + Job Summary + Upload Artifact; chỉ lỗi bước 11 (`git pull --rebase`, exit code `128`) do `chmod +x` làm thay đổi `filemode` của các file `.sh` → đã vá `git config core.filemode false` và `--autostash` trong `.github/workflows/vnf-cloud-benchmark.yml`.
 
 ## 4. Kế hoạch việc tiếp theo
 1. Kiểm tra kết quả chạy GitHub Actions sau bản vá `iptables FORWARD` và `git pull --rebase` để đồng bộ CSV mới (nếu CI tự commit).

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       commit_results:
-        description: "Auto-commit updated CSV benchmark results back to repository"
+        description: "Auto-commit updated CSV results and PNG/SVG charts back to repository"
         required: false
         default: true
         type: boolean
@@ -26,11 +26,14 @@ concurrency:
 permissions:
   contents: write
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
 jobs:
   deploy-and-benchmark:
-    name: Deploy k3s + Multus & Run Benchmarks (01-04)
+    name: Deploy k3s + Multus, Run Benchmarks (01-05) & Generate Charts
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -38,22 +41,34 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Prepare Ubuntu Cloud kernel modules & NFV prerequisites
+      - name: Static syntax validation (Bash & Python)
+        run: |
+          set -euo pipefail
+          echo "Validating all Bash scripts..."
+          while IFS= read -r -d '' script; do
+            bash -n "$script"
+          done < <(find vnf-k8s-platform -name "*.sh" -print0)
+          echo "Validating all Python modules..."
+          while IFS= read -r -d '' pyfile; do
+            python3 -m py_compile "$pyfile"
+          done < <(find vnf-k8s-platform -name "*.py" -print0)
+          echo "All script syntax checks passed."
+
+      - name: Prepare Ubuntu Cloud kernel modules & plotting packages
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" jq curl iproute2 iptables || true
+          sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" python3-matplotlib jq curl iproute2 iptables || true
           for mod in overlay br_netfilter ip_tables iptable_filter iptable_nat sch_htb sch_tbf sch_netem; do
             sudo modprobe "$mod" || echo "Note: $mod built-in or unavailable"
           done
-          id -u tranvuong101 >/dev/null 2>&1 || sudo useradd -m -s /bin/bash tranvuong101
+          git config core.filemode false
           find vnf-k8s-platform -name "*.sh" -exec chmod +x {} +
 
       - name: Deploy k3s, Multus CNI, VNF SFC Chain, Prometheus/Grafana & MAPE-K
         run: |
           set -euo pipefail
           sudo bash vnf-k8s-platform/scripts/deploy-all-wsl.sh
-          sudo iptables -S FORWARD | grep -E "br-|cni0|^-P" || true
           echo "Waiting 15s for CoreDNS, HAProxy VIP resolvers, and initial Prometheus scrape..."
           sleep 15
 
@@ -73,74 +88,57 @@ jobs:
         run: |
           sudo bash vnf-k8s-platform/benchmarks/04-bench-self-healing.sh
 
+      - name: "Benchmark 05: Comparative Evaluation (Custom MAPE-K vs Kubernetes HPA)"
+        run: |
+          sudo bash vnf-k8s-platform/benchmarks/05-bench-mapek-vs-hpa.sh
+
+      - name: "Benchmark 06: Generate Academic Charts (PNG/SVG) & SUMMARY.md"
+        run: |
+          set -euo pipefail
+          sudo chown -R "$USER:$USER" vnf-k8s-platform/benchmarks/results
+          python3 vnf-k8s-platform/benchmarks/06-generate-charts.py
+          ls -lh vnf-k8s-platform/benchmarks/results/ vnf-k8s-platform/benchmarks/results/charts/
+
+      - name: Smoke-test Thesis Defense Live Demo script
+        run: |
+          sudo bash vnf-k8s-platform/scripts/live-demo.sh --check
+
       - name: Publish Markdown report to GitHub Job Summary
         run: |
-          sudo chown -R "$USER:$USER" vnf-k8s-platform/benchmarks/results
-          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import csv
-          import pathlib
+          cat vnf-k8s-platform/benchmarks/results/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
 
-          res_dir = pathlib.Path("vnf-k8s-platform/benchmarks/results")
-          print("## VNF-K8s-Platform Cloud Benchmark Results (`ubuntu-24.04` + `k3s` + `Multus CNI`)\n")
-
-          def render_csv(title: str, filename: str, max_rows: int = 40) -> None:
-              path = res_dir / filename
-              print(f"### {title} (`{filename}`)\n")
-              if not path.exists():
-                  print("_File not generated._\n")
-                  return
-              with path.open("r", encoding="utf-8") as f:
-                  rows = list(csv.reader(f))
-              if not rows:
-                  print("_Empty CSV._\n")
-                  return
-              header = rows[0]
-              body = rows[1:]
-              if len(body) > max_rows:
-                  body = body[-max_rows:]
-              print("| " + " | ".join(header) + " |")
-              print("| " + " | ".join(["---"] * len(header)) + " |")
-              for r in body:
-                  print("| " + " | ".join(r) + " |")
-              print()
-
-          render_csv("1. QoS Traffic Shaping Throughput (`tc tbf`)", "qos_throughput.csv")
-          render_csv("2. MAPE-K Closed-Loop Auto-Scaling Timeseries", "autoscale_timeseries.csv")
-          render_csv("3. Self-Healing Mean Time To Recovery (MTTR)", "self_healing_mttr.csv")
-          render_csv("4. Recent Resource Manager MAPE-K Decisions", "rm_decisions.csv", max_rows=20)
-          PY
-
-      - name: Upload CSV results as workflow artifact
+      - name: Upload CSV results and PNG/SVG charts as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: vnf-benchmark-csv-results
-          path: vnf-k8s-platform/benchmarks/results/*.csv
+          name: vnf-benchmark-results-and-charts
+          path: |
+            vnf-k8s-platform/benchmarks/results/*.csv
+            vnf-k8s-platform/benchmarks/results/SUMMARY.md
+            vnf-k8s-platform/benchmarks/results/charts/*
           retention-days: 30
 
-      - name: Commit & push updated CSV benchmark results back to Git
+      - name: Commit & push updated CSVs, SUMMARY.md, and charts back to Git
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.commit_results != false }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add vnf-k8s-platform/benchmarks/results/*.csv
+          git add vnf-k8s-platform/benchmarks/results/
           if git diff --cached --quiet; then
-            echo "No changes in benchmark CSV files to commit."
+            echo "No changes in benchmark results or charts to commit."
           else
-            git commit -m "chore(benchmarks): update cloud k3s benchmark CSV results [skip ci]"
-            git pull --rebase -X theirs origin "${GITHUB_REF_NAME}"
+            git commit -m "chore(benchmarks): update cloud k3s CSV results and academic charts [skip ci]"
+            git pull --rebase --autostash -X theirs origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
-            echo "Pushed updated benchmark CSV results to ${GITHUB_REF_NAME}."
+            echo "Pushed updated benchmark results and charts to ${GITHUB_REF_NAME}."
           fi
 
-      - name: Collect Kubernetes diagnostics on failure
+      - name: Collect Kubernetes & host network diagnostics on failure
         if: failure()
         run: |
-          echo "=== HOST IPTABLES FORWARD & LINKS ==="
+          echo "=== HOST IPTABLES FORWARD & BRIDGES ==="
           sudo iptables -S FORWARD || true
-          ip -br link show || true
-          echo "=== TRAFFIC-CLIENT DATA PLANE PROBE ==="
-          sudo KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl exec -n vnf-system traffic-client -- sh -c 'ip -br a; ip route; ping -c 2 -W 1 10.10.1.10 || true; ping -c 2 -W 1 10.10.2.20 || true; ping -c 2 -W 1 10.10.3.20 || true' || true
+          ip link show type bridge || true
           echo "=== NODES & PODS ==="
           sudo KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl get nodes,pods -A -o wide || true
           echo "=== VNF-SYSTEM EVENTS ==="
