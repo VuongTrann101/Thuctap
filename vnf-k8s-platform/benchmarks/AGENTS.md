@@ -9,7 +9,8 @@ Chỉ đọc file này khi chạy, sửa hoặc bổ sung kịch bản đo đạ
    - `02-bench-qos-throughput.sh`: Mức 50 Mbps đạt khoảng 45–50 Mbps, mức 10 Mbps khoảng 9–10 Mbps, và phải gỡ `tc qdisc` sau khi đo xong.
    - `03-bench-autoscale.sh`: Có scale-out (> 1 replica) khi bơm tải và tự scale-in về 1 khi ngắt tải.
    - `04-bench-self-healing.sh`: Cả vnf-firewall và vnf-lb đều ghi nhận `RECOVERED` với HTTP 200 khôi phục.
-   - `05-bench-mapek-vs-hpa.sh`: Phải chờ xóa hoàn toàn Pod `vnf-resource-manager` trước Pha HPA và xác minh `vnf-backend` giữ nguyên 1 replica ở Pha HPA.
-   - `06-generate-charts.py`: Xuất đủ 4 biểu đồ PNG 220 DPI, 4 SVG và bảng tiếng Việt sạch trong `benchmarks/results/SUMMARY.md`.
+   - `05-bench-mapek-vs-hpa.sh`: Phải chờ xóa hoàn toàn Pod `vnf-resource-manager` trước Pha HPA, xác minh `vnf-backend` giữ nguyên 1 replica ở Pha HPA, và hoàn tất cả 3 pha (`k8s_hpa_cpu`, `reactive_mapek`, `predictive_mapek`).
+   - `06-generate-charts.py`: Xuất đủ 6 biểu đồ PNG 220 DPI, 4 SVG và bảng tiếng Việt sạch trong `benchmarks/results/SUMMARY.md`.
+   - `07-bench-security-mitigation.sh`: Phải ghi nhận `MITIGATED` với IP tấn công bị chặn (`HTTP != 200`) trong khi khách hợp lệ vẫn đạt `HTTP 200`, và dọn sạch rule ban sau khi đo.
 3. **Đồng bộ kết quả:** Khi chạy trên WSL2, luôn chép `~/vnf-k8s-platform/benchmarks/results/*` về Windows.
 4. **Kiểm thử ICMP flood (`01-verify-sfc.sh`):** Luôn nạp sẵn `xt_limit` trên host và phát đủ > 300 gói trong < 0.5s (`ping -f` hoặc nhiều luồng song song) để vượt chắc chắn ngưỡng `burst 100 + 50/s`.
