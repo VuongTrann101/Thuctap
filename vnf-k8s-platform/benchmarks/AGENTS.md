@@ -16,3 +16,4 @@ Chỉ đọc file này khi chạy, sửa hoặc bổ sung kịch bản đo đạ
    - `09-bench-multinode-failover.sh`: Tạo cụm 3 node `k3d`, tắt cứng 1 worker và xác nhận Pod chuyển sang worker còn sống với HTTP 200 khôi phục trong `multinode_failover.csv`.
 3. **Đồng bộ kết quả:** Khi chạy trên WSL2, luôn chép `~/vnf-k8s-platform/benchmarks/results/*` về Windows.
 4. **Kiểm thử ICMP flood (`01-verify-sfc.sh`):** Luôn nạp sẵn `xt_limit` trên host và phát đủ > 300 gói trong < 0.5s (`ping -f` hoặc nhiều luồng song song) để vượt chắc chắn ngưỡng `burst 100 + 50/s`.
+5. **Benchmark đa node `k3d` (`09-bench-multinode-failover.sh`):** Luôn chờ đủ 3 node `Ready` cùng `deploy/coredns` sẵn sàng, gắn nhãn `vnf-role=control`/`worker` tường minh, dùng `timeout 3 wget -qO-` thay cho cờ `-T` của BusyBox và lặp thử baseline HTTP trước khi tắt worker node.
