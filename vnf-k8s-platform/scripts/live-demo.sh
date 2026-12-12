@@ -61,7 +61,8 @@ banner "BƯỚC 5/5: TỰ PHỤC HỒI SỰ CỐ (SELF-HEALING KHI XÓA NÓNG PO
 OLD_LB=$(kubectl get pod -n vnf-system -l app=vnf-lb -o jsonpath='{.items[0].metadata.name}')
 echo "Đang xóa nóng Pod: $OLD_LB ..."
 kubectl delete pod -n vnf-system "$OLD_LB" --wait=false
-kubectl wait --for=condition=Ready pod -l app=vnf-lb -n vnf-system --timeout=60s
-kubectl exec -n vnf-system traffic-client -- curl -sS -m 5 http://10.10.3.20:8080/
+kubectl wait --for=delete "pod/${OLD_LB}" -n vnf-system --timeout=60s >/dev/null 2>&1 || true
+kubectl rollout status deployment/vnf-lb -n vnf-system --timeout=60s
+kubectl exec -n vnf-system traffic-client -- curl -sS --retry 3 --retry-delay 2 -m 5 http://10.10.3.20:8080/
 echo ""
 echo "DEMO HOÀN TẤT THÀNH CÔNG! Grafana: http://localhost:30300 | Prometheus: http://localhost:30090"
