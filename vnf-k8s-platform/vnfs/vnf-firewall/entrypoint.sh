@@ -31,6 +31,17 @@ iptables -A VNF_ACCEPT -j ACCEPT
 iptables -N VNF_DROP
 iptables -A VNF_DROP -j DROP
 
+# Security policy: block Telnet (port 23) and blacklisted IP 10.10.1.250
+iptables -A FORWARD -p tcp --dport 23 -j VNF_DROP
+iptables -A FORWARD -s 10.10.1.250 -j VNF_DROP
+
+# Anti-flood: rate-limit ICMP Echo Requests BEFORE conntrack so repeated pings with same ICMP ID cannot bypass
+if iptables -A FORWARD -p icmp --icmp-type echo-request -m limit --limit 50/sec --limit-burst 100 -j VNF_ACCEPT 2>/dev/null; then
+    iptables -A FORWARD -p icmp --icmp-type echo-request -j VNF_DROP
+else
+    iptables -A FORWARD -p icmp --icmp-type echo-request -j VNF_ACCEPT
+fi
+
 # Allow return traffic safely
 if iptables -C FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j VNF_ACCEPT 2>/dev/null || \
    iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j VNF_ACCEPT 2>/dev/null; then
@@ -42,16 +53,8 @@ else
     iptables -A FORWARD -i net2 -o net1 -j VNF_ACCEPT
 fi
 
-# Security policy: block Telnet (port 23) and blacklisted IP 10.10.1.250
-iptables -A FORWARD -p tcp --dport 23 -j VNF_DROP
-iptables -A FORWARD -s 10.10.1.250 -j VNF_DROP
-
-# Anti-flood: rate-limit ICMP
-if iptables -A FORWARD -p icmp -m limit --limit 50/sec --limit-burst 100 -j VNF_ACCEPT 2>/dev/null; then
-    iptables -A FORWARD -p icmp -j VNF_DROP
-else
-    iptables -A FORWARD -p icmp -j VNF_ACCEPT
-fi
+# Allow remaining ICMP replies/control after rate-limit
+iptables -A FORWARD -p icmp -j VNF_ACCEPT
 
 # Allowed SFC Data Plane services (HTTP 8080, HTTPS/TLS1.3 8443, iperf3 5201, UDP traceroute)
 iptables -A FORWARD -p tcp --dport 8080 -j VNF_ACCEPT
