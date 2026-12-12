@@ -5,29 +5,19 @@ Quy định: Mọi tóm tắt phiên làm việc trước phải viết bằng t
 ## 1. Trạng thái tổng quan và môi trường
 
 - **Git và GitHub:** Đã kết nối `origin` tới `https://github.com/VuongTrann101/Thuctap.git` (nhánh `master`, đồng bộ với `origin/master`).
-- **Cloud CI (GitHub Actions):** Workflow `.github/workflows/vnf-cloud-benchmark.yml` đã chạy xanh toàn bộ 15/15 bước ở lần chạy 48994936932 (commit `2ea1d70`), tự động chạy Benchmarks 01–05, smoke-test kịch bản trình diễn và commit kết quả về nhánh `master`.
-- **WSL2 (Ubuntu):** Hiện đang dừng (Stopped), không cần mở khi chạy qua Cloud CI.
+- **Cloud CI (GitHub Actions):** Workflow `.github/workflows/vnf-cloud-benchmark.yml` đã nâng cấp trọn gói để chạy Benchmarks 01–05, vẽ 6 ảnh PNG 220 DPI + SVG, chạy `scripts/update-thesis-report.py` cập nhật trực tiếp báo cáo Word, và tự commit kết quả về nhánh `master` ngay cả khi tắt máy.
+- **WSL2 (Ubuntu):** Hiện đang dừng (Stopped), không cần bật khi chạy qua Cloud CI.
 
-## 2. Việc đã hoàn thành
+## 2. Việc đã hoàn thành trong phiên
 
-- **Hạ tầng và chuỗi VNF:** Cụm k3s kết hợp Multus CNI (bản 1 node WSL2 và bản 3 node), ResourceQuota/LimitRange, chuỗi dịch vụ mạng gồm traffic-client, vnf-firewall (iptables + tc tbf), vnf-router (VIP 10.10.3.20), vnf-lb (HTTP :8080, TLS 1.3 :8443), vnf-backend và vnf-iperf-server.
-- **Giám sát và tự co giãn:** Prometheus (:30090), Grafana (:30300), bộ điều khiển MAPE-K (`resource-manager/controller.py`, :9105) tự co giãn vnf-lb và vnf-backend trong dải 1 đến 4 replica (đã bổ sung `SIGTERM` và `terminationGracePeriodSeconds: 5`).
-- **Kết quả thực nghiệm Cloud k3s mới nhất** (chi tiết tại `vnf-k8s-platform/benchmarks/results/SUMMARY.md`):
-  - **QoS tc (TBF):** Không giới hạn đạt 12,974.90 Mbps; ngưỡng 50 Mbps đo được 49.28 / 47.81 Mbps; ngưỡng 10 Mbps đo được 9.83 / 9.52 Mbps.
-  - **Co giãn MAPE-K:** Đỉnh tải 2,140.87 RPS, tự scale-out từ 1 lên 3 rồi 4 replica, và tự scale-in khi hết tải.
-  - **Tự phục hồi MTTR:** vnf-firewall khôi phục sau 5.01 giây, vnf-lb sau 2.88 giây.
-  - **Đối sánh MAPE-K vs Kubernetes HPA (`05-bench-mapek-vs-hpa.sh`):** Trong pha đo HPA mặc định, CPU đạt tối đa 48.8% (dưới ngưỡng 60%) ở 177.24 RPS nên HPA giữ nguyên 1 replica và `vnf-backend` giữ nguyên 1 (đã cô lập hoàn toàn MAPE-K). Trong pha MAPE-K, hệ thống scale 1 → 3 → 4 replica và đạt đỉnh 1,978.79 RPS.
-  - **Biểu đồ báo cáo:** Đã tái sinh đủ 4 ảnh PNG 220 DPI và 4 file SVG từ dữ liệu mới nhất tại `vnf-k8s-platform/benchmarks/results/charts/`.
-- **Kiểu chữ và tài liệu:** Đã cấu hình `.vscode/settings.json`, làm sạch ký hiệu toàn bộ `README.md`, `SESSION_HANDOFF.md`, `SUMMARY.md`, `docs/00`–`03`, hoàn thiện hệ thống `AGENTS.md` 3 tầng và quy tắc ghi ngay mọi lỗi/kinh nghiệm sau khi khắc phục.
+- **Mảng A (Bảo mật và cô lập):** Bỏ `privileged: true` khỏi `traffic-client` và `vnf-iperf-server` (chỉ giữ `NET_ADMIN`, `NET_RAW`), tạo `infra/governance/network-policy.yaml`, chuyển chứng chỉ TLS 1.3 sang Kubernetes Secret `vnf-lb-tls` trong `deploy-all-wsl.sh` và `vnf-lb/deployment.yaml`.
+- **Mảng B (MAPE-K đa chỉ số):** Bổ sung `SCALE_OUT_BPS=80000000` và `SCALE_IN_BPS=5000000` vào logic `Analyze` của `resource-manager/controller.py` và `deployment.yaml`.
+- **Mảng C (Mở rộng kiểm chứng và sơ đồ):** Thêm kiểm thử IP đen `10.10.1.250`, ICMP flood và `NetworkPolicy` vào `01-verify-sfc.sh`; thêm đo UDP Jitter/Loss vào `02-bench-qos-throughput.sh`; thêm đo `latency_ms` vào `05-bench-mapek-vs-hpa.sh`; bổ sung 2 sơ đồ kiến trúc/MAPE-K PNG 220 DPI (`00_architecture_sfc.png`, `00_mapek_loop.png`) trong `06-generate-charts.py`.
+- **Mảng D (Báo cáo Word tự động):** Tạo `scripts/update-thesis-report.py` chuẩn hóa văn phong xưng "tôi" (loại bỏ từ ngữ AI và dấu `→`), điền sạch 24 ô chờ, thêm Mục 3.6.5 (MAPE-K vs HPA), chèn đủ 6 hình PNG (Hình 3.1–3.6) và bổ sung Mục 4.2 (Đánh giá các hạn chế và phương án tối ưu) vào `Bao_cao_Do_an_Tot_nghiep_VNF_K8s.docx`.
+- **Mảng E (Workflow GitHub Actions):** Nối bước cập nhật `.docx` và đóng gói artifact trong `.github/workflows/vnf-cloud-benchmark.yml`, push kích hoạt chạy tự động trên Cloud.
 
-## 3. Sự cố đã xử lý
+## 3. Việc tiếp theo sau khi Cloud CI chạy xong
 
-1. **Lỗi firewall host (lần chạy 48990708961):** Docker trên Ubuntu 24.04 đặt `FORWARD DROP` chặn bridge Multus → đã mở rule `FORWARD`/`DOCKER-USER` cho `br-+` và `cni0`.
-2. **Lỗi filemode khi rebase (lần chạy 48991633669):** `chmod +x` làm lệch filemode → đã thêm `git config core.filemode false` và `--autostash`.
-3. **Lỗi chờ xóa pod (lần chạy 48992494866):** Đã sửa `live-demo.sh` sang đợi xóa xong pod cũ rồi kiểm tra `kubectl rollout status`.
-4. **Lỗi Benchmark 05 và cài `python3-matplotlib` trên CI (lần chạy 48994936932):** Đã sửa `SIGTERM`, chờ xóa pod controller, sửa PromQL CPU (`container="haproxy"`), xác nhận Pha HPA sạch tuyệt đối, và tách riêng lệnh cài `python3-matplotlib` khỏi `linux-modules-extra` trong workflow.
-
-## 4. Việc tiếp theo
-
-1. Đóng file Word nếu đang mở, sau đó chèn 4 biểu đồ PNG 220 DPI mới và bảng đối sánh MAPE-K vs HPA vào `Bao_cao_Do_an_Tot_nghiep_VNF_K8s.docx`.
-2. Chuẩn bị slide và chạy thử `scripts/live-demo.sh` trên WSL2 trước buổi bảo vệ.
+1. Chạy `git pull --rebase origin master` để kéo về số liệu CSV mới (`qos_udp_jitter.csv`, `mapek_vs_hpa.csv` có `latency_ms`), 6 ảnh PNG và báo cáo `Bao_cao_Do_an_Tot_nghiep_VNF_K8s.docx` bản Cloud CI mới nhất.
+2. Mở Word cập nhật lại Mục lục (F9), điền tên Giảng viên hướng dẫn + tháng/năm trang bìa, rồi chuẩn bị slide bảo vệ.
+3. Chụp thêm ảnh Grafana Dashboard (`:30300`) khi chạy thử `scripts/live-demo.sh` trên WSL2 nếu muốn bổ sung ảnh giao diện thật vào báo cáo.
