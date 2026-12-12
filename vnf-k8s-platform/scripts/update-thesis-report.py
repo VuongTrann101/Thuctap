@@ -69,6 +69,20 @@ def insert_paragraph_after(anchor_p, text: str = "", style: str | None = None):
     return p
 
 
+def insert_paragraph_before(anchor_p, text: str = "", style: str | None = None):
+    new_p = OxmlElement("w:p")
+    anchor_p._p.addprevious(new_p)
+    p = docx.text.paragraph.Paragraph(new_p, anchor_p._parent)
+    if style:
+        p.style = style
+    if text:
+        r = p.add_run(text)
+        size = 13.0
+        bold = style in ("Heading 1", "Heading 2", "Heading 3")
+        style_run(r, size_pt=size, bold=bold)
+    return p
+
+
 def insert_table_after(doc, anchor_p, headers: list[str], rows: list[list[str]]):
     tbl = doc.add_table(rows=1 + len(rows), cols=len(headers))
     tbl.style = "Table Grid"
@@ -211,11 +225,18 @@ def rewrite_natural_prose(doc) -> None:
         "Quá trình chuẩn bị hạ tầng được tự động hóa": (
             "Quá trình chuẩn bị hạ tầng được tự động hóa qua các kịch bản trong thư mục infra/wsl-single-node/. "
             "Trước hết, kịch bản 01-install-k3s.sh nạp các module nhân Linux cho bridge, tường lửa và điều phối băng thông "
-            "(overlay, br_netfilter, ip_tables, iptable_filter, iptable_nat, sch_htb, sch_tbf, sch_netem), bật chuyển tiếp "
-            "gói tin (net.ipv4.ip_forward = 1) rồi cài đặt k3s ở chế độ tiết kiệm RAM. Thực tế khi chạy trên Ubuntu 24.04 "
-            "có cài sẵn Docker, chính sách mặc định FORWARD DROP của Docker kết hợp với br_netfilter đã chặn gói tin đi qua "
-            "các bridge của Multus; do đó tôi bổ sung bước mở lại quyền FORWARD ACCEPT cho các giao diện br-+ và cni0 trong "
-            "01-install-k3s.sh, build-images.sh và deploy-all-wsl.sh."
+            "(overlay, br_netfilter, ip_tables, iptable_filter, iptable_nat, xt_limit, xt_conntrack, sch_htb, sch_tbf, sch_netem), "
+            "bật chuyển tiếp gói tin và cài đặt k3s ở chế độ tiết kiệm RAM. Thực tế khi chạy trên Ubuntu 24.04 có cài sẵn Docker, "
+            "chính sách mặc định FORWARD DROP của Docker kết hợp br_netfilter đã chặn gói tin qua bridge Multus; tôi đã bổ sung "
+            "bước mở quyền FORWARD ACCEPT cho br-+ và cni0 trong 01-install-k3s.sh, build-images.sh và deploy-all-wsl.sh. "
+            "Ngoài ra, cả ba mạng Multus (net-access, net-mid, net-core) tích hợp plugin CNI tuning để thiết lập ip_forward=1 và "
+            "rp_filter=0 ngay khi gắn giao diện, nhờ đó toàn bộ các Pod trong cụm đều không cần chạy quyền privileged: true."
+        ),
+        "Container vnf-router kết nối": (
+            "Container vnf-router kết nối giữa net-mid (10.10.2.20) và net-core (10.10.3.20), thêm đường định tuyến trả về subnet Access "
+            "(10.10.1.0/24 qua 10.10.2.10 trên net1). Ở tầng L7, vnf-router mở VIP 10.10.3.20 (cổng 8080 và 8443) và chạy luồng đồng bộ "
+            "qua ServiceAccount vnf-router-sa để đọc động các địa chỉ IP Multus (dải net-core-pool 10.10.3.30–90) của từng Pod vnf-lb đang Ready, "
+            "giúp toàn bộ luồng dữ liệu HTTP/HTTPS đi trọn vẹn 100% trên Data Plane Multus và tự thích ứng khi số bản sao thay đổi."
         ),
         "Trong Dockerfile của vnf-lb": (
             "Ở tầng cân bằng tải và bảo mật, chứng chỉ X.509 RSA 2048-bit phục vụ TLS 1.3 được tạo tự động khi triển khai "
@@ -223,15 +244,19 @@ def rewrite_natural_prose(doc) -> None:
             "Cách làm này cho phép thay mới chứng chỉ độc lập mà không cần build lại image. Tệp haproxy.cfg mở cổng 8080 (HTTP), "
             "cổng 8443 bắt buộc ssl-min-ver TLSv1.3, và cổng 8404/metrics phục vụ Prometheus thu thập lưu lượng."
         ),
+        "Hệ thống giám sát được đặt trong namespace monitoring": (
+            "Hệ thống giám sát đặt trong namespace monitoring với chu kỳ thu thập 5 giây (scrape_interval: 5s), thời gian lưu trữ 24 giờ "
+            "trên ổ đĩa bền vững PersistentVolumeClaim (local-path 512 MiB) để không mất dữ liệu lịch sử khi khởi động lại Pod. "
+            "Prometheus tích hợp sẵn 4 luật cảnh báo tự động (VNFFirewallUnderAttack, VNFFirewallAutoBanTriggered, VNFHighRequestRate, VNFPodNotReady), "
+            "tự động thu thập chỉ số các VNF và cAdvisor của namespace vnf-system. Grafana (cổng NodePort 30300) tự động nạp nguồn dữ liệu "
+            "Prometheus và bảng điều khiển 8 biểu đồ."
+        ),
         "Bộ điều khiển vnf-resource-manager": (
             "Bộ điều khiển vnf-resource-manager (resource-manager/controller.py) được viết bằng thư viện chuẩn Python 3.11 "
-            "(tiêu thụ dưới 35 MiB RAM) với quyền RBAC tối thiểu trên tài nguyên deployments và deployments/scale trong namespace "
-            "vnf-system. Các tham số thực nghiệm gồm POLL_INTERVAL_SEC=5, SCALE_OUT_RPS=30, SCALE_IN_RPS=10, "
-            "SCALE_OUT_BPS=80000000 (80 Mbps), SCALE_IN_BPS=5000000 (5 Mbps), MIN_REPLICAS=1, MAX_REPLICAS=4, "
-            "SCALE_OUT_STREAK=2, SCALE_IN_STREAK=4, COOLDOWN_SEC=25, SCALING_MODE=predictive, PREDICT_HORIZON_SEC=10 và "
-            "TARGET_RPS_PER_POD=250. Bộ điều khiển kết hợp EWMA và tốc độ tăng trưởng lưu lượng để dự báo tải ngắn hạn, "
-            "chủ động mở rộng đồng thời vnf-lb và vnf-backend trước khi nghẽn. Ngoài ra, controller.py xử lý tín hiệu SIGTERM/SIGINT "
-            "kết hợp terminationGracePeriodSeconds: 5 để Pod tắt gọn dưới 1 giây khi đối sánh với HPA."
+            "(tiêu thụ dưới 35 MiB RAM) với quyền RBAC tối thiểu trong namespace vnf-system. Hệ thống kết hợp dự báo EWMA với tốc độ "
+            "tăng trưởng lưu lượng (PREDICT_HORIZON_SEC=10), đồng thời tách tỷ lệ mở rộng độc lập giữa hai tầng: vnf-lb "
+            "(LB_TARGET_RPS_PER_POD=400, tối đa 3 bản sao) và vnf-backend (BACKEND_TARGET_RPS_PER_POD=200, tối đa 4 bản sao). "
+            "Ngoài ra, controller.py xử lý tín hiệu SIGTERM/SIGINT kết hợp terminationGracePeriodSeconds: 5 để Pod tắt gọn dưới 1 giây."
         ),
         "Ghi chú tiến độ:": (
             "Để đảm bảo tính khách quan và khả năng tái lập, toàn bộ kịch bản kiểm thử (benchmarks/01..05) được chạy tự động "
@@ -253,6 +278,8 @@ def update_experiment_tables(doc) -> None:
     mttr_rows = read_csv_dicts(RES_DIR / "self_healing_mttr.csv")
     cmp_rows = read_csv_dicts(RES_DIR / "mapek_vs_hpa.csv")
 
+    xdp_rows = read_csv_dicts(RES_DIR / "xdp_vs_iptables.csv")
+    mn_rows = read_csv_dicts(RES_DIR / "multinode_failover.csv")
     sec_rows = read_csv_dicts(RES_DIR / "security_mitigation.csv")
 
     # 1. Update Kịch bản 1 text & Table 3
@@ -433,9 +460,7 @@ def update_experiment_tables(doc) -> None:
             f"HTTP {sr['legit_client_http']}",
         ]]
         if p_366 is None:
-            prev_el = p_ch4._element.getprevious()
-            anchor = docx.text.paragraph.Paragraph(prev_el, p_ch4._parent) if prev_el is not None else p_ch4
-            h3_6 = insert_paragraph_after(anchor, "3.6.6. Kịch bản 6: Tự phòng thủ vòng kín chống quét cổng (Mini-SOAR)", style="Heading 3")
+            h3_6 = insert_paragraph_before(p_ch4, "3.6.6. Kịch bản 6: Tự phòng thủ vòng kín chống quét cổng (Mini-SOAR)", style="Heading 3")
             p_d6 = insert_paragraph_after(h3_6, intro_366, style="Normal")
             p_c8 = insert_paragraph_after(p_d6, "Bảng 3.8. Kết quả kiểm chứng cơ chế tự động phát hiện và chặn IP tấn công (Mini-SOAR)", style="Normal")
             set_paragraph_text(p_c8, "Bảng 3.8. Kết quả kiểm chứng cơ chế tự động phát hiện và chặn IP tấn công (Mini-SOAR)", size_pt=12.0, bold=True)
@@ -449,6 +474,77 @@ def update_experiment_tables(doc) -> None:
             if t8 is not None and len(t8.rows) >= 2:
                 for ci, val in enumerate(sec_table_rows[0]):
                     set_cell_text(t8.rows[1].cells[ci], val, 12.0)
+
+    # Insert/Update Section 3.6.7 (eBPF/XDP vs iptables) before CHƯƠNG 4
+    if p_ch4 is not None and xdp_rows:
+        ipt_r = next((r for r in xdp_rows if r["engine"] == "iptables"), xdp_rows[0])
+        xdp_r = next((r for r in xdp_rows if r["engine"] == "ebpf_xdp"), xdp_rows[-1])
+        intro_367 = (
+            "Kịch bản 08-bench-xdp-vs-iptables.sh biên dịch và nạp chương trình eBPF/XDP (xdp_filter.c) tại tầng giao diện mạng "
+            "của nhân Linux để so sánh với bộ lọc iptables truyền thống trên cùng điều kiện chặn cổng TCP/23, chặn IP đen 10.10.99.250 "
+            f"và đo thông lượng TCP bằng iperf3. Kết quả thực nghiệm cho thấy cả hai đều chặn chính xác các gói vi phạm, trong đó "
+            f"iptables đạt {ipt_r['measured_mbps']} Mbps (CPU host {ipt_r.get('host_cpu_pct', '0')}%) còn eBPF/XDP đạt "
+            f"{xdp_r['measured_mbps']} Mbps (CPU host {xdp_r.get('host_cpu_pct', '0')}%)."
+        )
+        p_367 = find_paragraph(doc, "3.6.7.")
+        xdp_headers = ["Cơ chế lọc gói", "Chặn TCP/23", "Chặn IP đen", "Thông lượng (Mbps)", "Gói gửi lại", "CPU host (%)"]
+        xdp_table_rows = [
+            [r["engine"], r["blocked_port23"], r["blocked_blacklist"], r["measured_mbps"], r["retransmits"], f"{r.get('host_cpu_pct', '0')}%"]
+            for r in xdp_rows
+        ]
+        if p_367 is None:
+            h3_7 = insert_paragraph_before(p_ch4, "3.6.7. Kịch bản 7: So sánh hiệu năng lọc gói eBPF/XDP và iptables", style="Heading 3")
+            p_d7 = insert_paragraph_after(h3_7, intro_367, style="Normal")
+            p_c9 = insert_paragraph_after(p_d7, "Bảng 3.9. So sánh hiệu năng lọc gói giữa iptables và eBPF/XDP", style="Normal")
+            set_paragraph_text(p_c9, "Bảng 3.9. So sánh hiệu năng lọc gói giữa iptables và eBPF/XDP", size_pt=12.0, bold=True)
+            insert_table_after(doc, p_c9, xdp_headers, xdp_table_rows)
+        else:
+            next_el = p_367._element.getnext()
+            if next_el is not None and next_el.tag.endswith("}p"):
+                p_d7 = docx.text.paragraph.Paragraph(next_el, p_367._parent)
+                set_paragraph_text(p_d7, intro_367, size_pt=13.0)
+            t9 = find_table_after_paragraph(doc, "Bảng 3.9.")
+            if t9 is not None:
+                while len(t9.rows) < 1 + len(xdp_table_rows):
+                    t9.add_row()
+                for ri, rvals in enumerate(xdp_table_rows, start=1):
+                    for ci, val in enumerate(rvals):
+                        set_cell_text(t9.rows[ri].cells[ci], val, 12.0)
+
+    # Insert/Update Section 3.6.8 (3-Node Cluster Worker Failover) before CHƯƠNG 4
+    if p_ch4 is not None and mn_rows:
+        mr = mn_rows[0]
+        intro_368 = (
+            "Kịch bản 09-bench-multinode-failover.sh dựng cụm Kubernetes k3s gồm 3 node thật (1 server và 2 worker agent) bằng k3d, "
+            f"triển khai dịch vụ lên worker {mr['failed_worker']} rồi tắt cứng toàn bộ node worker này để mô phỏng sự cố phần cứng. "
+            f"Hệ thống tự động phát hiện mất node, chuyển Pod sang worker dự phòng {mr['failover_worker']} và khôi phục hoàn toàn "
+            f"phản hồi HTTP 200 sau {mr['failover_seconds']} giây."
+        )
+        p_368 = find_paragraph(doc, "3.6.8.")
+        mn_headers = ["Quy mô cụm", "Worker bị tắt", "Worker dự phòng", "Ngưỡng phát hiện (s)", "Thời gian khôi phục (s)", "Trạng thái"]
+        mn_table_rows = [[
+            mr["cluster_nodes"],
+            mr["failed_worker"],
+            mr["failover_worker"],
+            mr["eviction_toleration_sec"],
+            f"{mr['failover_seconds']}s",
+            mr["status"],
+        ]]
+        if p_368 is None:
+            h3_8 = insert_paragraph_before(p_ch4, "3.6.8. Kịch bản 8: Thử nghiệm cụm 3 node và tự phục hồi khi mất Worker Node", style="Heading 3")
+            p_d8 = insert_paragraph_after(h3_8, intro_368, style="Normal")
+            p_c10 = insert_paragraph_after(p_d8, "Bảng 3.10. Kết quả thử nghiệm tự động chuyển dịch vụ khi mất Worker Node trên cụm 3 node", style="Normal")
+            set_paragraph_text(p_c10, "Bảng 3.10. Kết quả thử nghiệm tự động chuyển dịch vụ khi mất Worker Node trên cụm 3 node", size_pt=12.0, bold=True)
+            insert_table_after(doc, p_c10, mn_headers, mn_table_rows)
+        else:
+            next_el = p_368._element.getnext()
+            if next_el is not None and next_el.tag.endswith("}p"):
+                p_d8 = docx.text.paragraph.Paragraph(next_el, p_368._parent)
+                set_paragraph_text(p_d8, intro_368, size_pt=13.0)
+            t10 = find_table_after_paragraph(doc, "Bảng 3.10.")
+            if t10 is not None and len(t10.rows) >= 2:
+                for ci, val in enumerate(mn_table_rows[0]):
+                    set_cell_text(t10.rows[1].cells[ci], val, 12.0)
 
 
 def insert_all_figures(doc) -> None:
@@ -490,6 +586,20 @@ def insert_all_figures(doc) -> None:
             "Hình 3.6.", "Hình 3.6. Đối sánh khả năng phản ứng giữa Custom MAPE-K và Kubernetes HPA",
         )
 
+    t9 = find_table_after_paragraph(doc, "Bảng 3.9.")
+    if t9 is not None:
+        upsert_figure_after(
+            doc, t9._tbl, CHARTS_DIR / "05_xdp_vs_iptables.png",
+            "Hình 3.7.", "Hình 3.7. Đối sánh hiệu năng lọc gói giữa iptables và eBPF/XDP",
+        )
+
+    p_34_body = find_paragraph(doc, "Hệ thống giám sát đặt trong namespace monitoring")
+    if p_34_body is not None and (CHARTS_DIR / "06_grafana_dashboard.png").exists():
+        upsert_figure_after(
+            doc, p_34_body._p, CHARTS_DIR / "06_grafana_dashboard.png",
+            "Hình 3.8.", "Hình 3.8. Ảnh chụp giao diện giám sát thực tế Grafana Dashboard trên cụm k3s",
+        )
+
 
 def upgrade_chapter_4(doc) -> None:
     p_41_intro = find_paragraph(doc, "Tính đến giai đoạn hiện tại")
@@ -523,15 +633,18 @@ def upgrade_chapter_4(doc) -> None:
     if p_old_42 is not None:
         set_paragraph_text(p_old_42, "4.3. Hướng phát triển của đồ án", size_pt=13.0, bold=True)
 
-    p_lim6 = find_paragraph(doc, "− Ngưỡng co giãn tĩnh trong MAPE-K")
-    if p_lim6 is not None:
-        set_paragraph_text(
-            p_lim6,
-            "− Co giãn đồng tỷ lệ giữa vnf-lb và vnf-backend: Mặc dù controller đã tích hợp dự báo EWMA kết hợp xu hướng, "
-            "ngưỡng băng thông Firewall bps và TARGET_RPS_PER_POD, hiện tại vnf-lb và vnf-backend vẫn co giãn cùng một số lượng replica. "
-            "Phương án tối ưu là tách ngưỡng mở rộng độc lập theo từng tầng (ví dụ 1 Pod cân bằng tải phục vụ nhiều Pod ứng dụng).",
-            size_pt=13.0,
-        )
+    # Refresh Chapter 4.2 limitations list cleanly to reflect newly resolved items
+    lim_updates = {
+        "− Phạm vi thực nghiệm đơn node:": "− Mạng Data Plane đa node chuẩn viễn thông: Cụm 3 node hiện đã được kiểm chứng khả năng chịu lỗi mất Worker Node trên k3d (Kịch bản 3.6.8); tuy nhiên, để nối chuỗi Multus L2 xuyên qua nhiều máy vật lý vẫn cần chuyển plugin bridge sang macvlan trên card mạng chung eth1 hoặc dùng VXLAN/OVN-Kubernetes.",
+        "− Chặng định tuyến tới vnf-lb:": "− Khả năng mở rộng L7 nâng cao: Luồng L7 giữa vnf-router và các bản sao vnf-lb đã đi hoàn toàn qua dải IP Multus net-core-pool nhờ đồng bộ API động kết hợp reload mượt HAProxy; ở quy mô lớn hơn có thể thay thế bằng định tuyến BGP/ECMP.",
+        "− Quyền privileged trên vnf-firewall": "− Hạ tầng bảo mật container: Nhờ chuyển các tham số hạt nhân (ip_forward, rp_filter) sang CNI tuning plugin trong Multus, toàn bộ Pod trong cụm đã loại bỏ hoàn toàn chế độ privileged: true và chỉ giữ hai quyền tối thiểu NET_ADMIN và NET_RAW.",
+        "− Lưu trữ tạm của Prometheus": "− Cảnh báo đa kênh (Alertmanager): Dữ liệu Prometheus đã được lưu bền vững trên PersistentVolumeClaim (local-path) kèm 4 luật cảnh báo tự động; phương án tối ưu tiếp theo là kết nối thêm Alertmanager để gửi thông báo ra email hoặc Telegram/Slack.",
+        "− Co giãn đồng tỷ lệ giữa vnf-lb": "− Tối ưu hóa đa cụm và phần cứng chuyên dụng: Hệ thống đã tách tỷ lệ co giãn độc lập giữa vnf-lb và vnf-backend kèm dự báo EWMA+Trend; ở môi trường nhà mạng có thể bổ sung card mạng hỗ trợ DPDK/SR-IOV để tăng tốc độ xử lý gói tin cấp phần cứng.",
+    }
+    for pref, new_line in lim_updates.items():
+        p_lim = find_paragraph(doc, pref)
+        if p_lim is not None:
+            set_paragraph_text(p_lim, new_line, size_pt=13.0)
     p_43 = find_paragraph(doc, "4.3. Hướng phát triển")
     if p_43 is not None and find_paragraph(doc, "4.2. Đánh giá các hạn chế") is None:
         prev_el = p_43._element.getprevious()
