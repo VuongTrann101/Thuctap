@@ -1,0 +1,9 @@
+{
+  "editor.fontFamily": "'Cascadia Code', 'Consolas', 'Courier New', monospace",
+  "editor.fontSize": 14,
+  "editor.lineHeight": 22,
+  "editor.wordWrap": "on",
+  "markdown.preview.fontFamily": "'Segoe UI', 'Inter', 'Roboto', sans-serif",
+  "markdown.preview.fontSize": 15,
+  "markdown.preview.lineHeight": 1.65
+}

@@ -96,7 +96,12 @@ jobs:
         run: |
           set -euo pipefail
           sudo chown -R "$USER:$USER" vnf-k8s-platform/benchmarks/results
-          python3 vnf-k8s-platform/benchmarks/06-generate-charts.py
+          PY_BIN="/usr/bin/python3"
+          if ! "$PY_BIN" -c "import matplotlib" 2>/dev/null; then
+            PY_BIN="$(command -v python3)"
+          fi
+          "$PY_BIN" -c "import matplotlib; print('matplotlib version:', matplotlib.__version__)" || echo "matplotlib unavailable, falling back to SVG"
+          "$PY_BIN" vnf-k8s-platform/benchmarks/06-generate-charts.py
           ls -lh vnf-k8s-platform/benchmarks/results/ vnf-k8s-platform/benchmarks/results/charts/
 
       - name: Smoke-test Thesis Defense Live Demo script

@@ -1,18 +1,18 @@
-# 00. Quy Trình & Quy Tắc Làm Việc Thống Nhất Với AI Agent
+# 00. Quy trình và quy tắc làm việc thống nhất với AI Agent
 
-Tài liệu này áp dụng trọn vẹn các nguyên tắc **Quản trị Context & `AGENTS.md`** (bắt đầu gọn, tách hướng dẫn con theo công đoạn, quy định nội bộ rõ ràng, và biến lỗi lặp lại thành quy tắc) vào dự án đồ án tốt nghiệp `vnf-k8s-platform`.
+Tài liệu này mô tả cách tổ chức ngữ cảnh làm việc gọn nhẹ, quy trình triển khai, kiểm chứng và cách biến lỗi lặp lại thành quy tắc cho đồ án `vnf-k8s-platform`.
 
 ---
 
-## 1. Cấu Trúc Phân Tầng Context (Progressive Disclosure)
+## 1. Cấu trúc phân tầng ngữ cảnh (Progressive Disclosure)
 
-Thay vì nhồi nhét tất cả vào một file khổng lồ (gây loãng context đầu phiên), dự án chia tri thức làm **3 tầng**:
+Thay vì nhồi mọi thông tin vào một file lớn gây loãng ngữ cảnh đầu phiên, dự án chia tri thức làm 3 tầng:
 
 ```mermaid
 flowchart TD
-    ROOT["Tầng 1 (Luôn nạp đầu phiên):<br/>Thuctap/AGENTS.md → vnf-k8s-platform/AGENTS.md<br/>(~250-300 chữ: bản đồ pipeline, Definition of Done, lỗi thật)"]
-    SUB["Tầng 2 (Hướng dẫn con — chỉ đọc khi sửa đúng thư mục):<br/>infra/AGENTS.md | vnfs/AGENTS.md |<br/>resource-manager/AGENTS.md | benchmarks/AGENTS.md"]
-    SKILLS["Tầng 3 (Skills — chỉ nạp mô tả ngắn, mở khi cần):<br/>.agents/skills/deploy-and-verify<br/>.agents/skills/error-to-rule<br/>.agents/skills/study-and-explain"]
+    ROOT["Tầng 1 (Đọc đầu phiên):<br/>Thuctap/AGENTS.md, vnf-k8s-platform/AGENTS.md, SESSION_HANDOFF.md"]
+    SUB["Tầng 2 (Hướng dẫn con theo thư mục):<br/>infra/AGENTS.md | vnfs/AGENTS.md |<br/>resource-manager/AGENTS.md | benchmarks/AGENTS.md"]
+    SKILLS["Tầng 3 (Skills mở khi cần):<br/>.agents/skills/deploy-and-verify<br/>.agents/skills/error-to-rule<br/>.agents/skills/study-and-explain"]
 
     ROOT --> SUB
     ROOT --> SKILLS
@@ -20,49 +20,48 @@ flowchart TD
 
 ---
 
-## 2. Bản Đồ 2 Giai Đoạn Pipeline (Mỗi Thư Mục = 1 Công Đoạn)
+## 2. Bản đồ 2 giai đoạn pipeline
 
-| Giai đoạn | Chuỗi thư mục theo luồng xử lý | Vai trò |
+| Giai đoạn | Chuỗi thư mục theo luồng xử lý | Vai trò chính |
 | :--- | :--- | :--- |
-| **Giai đoạn 1: Hạ tầng & Chuỗi VNF** | `infra/wsl-single-node` (hoặc `multi-node-cluster`) → `infra/multus` → `infra/governance` → `vnfs/` (`traffic-client` → `vnf-firewall` → `vnf-router` → `vnf-lb` → `vnf-backend`, `vnf-iperf-server`) | Dựng cụm `k3s`, tách Management/Data Plane, cô lập tài nguyên và nối chuỗi dịch vụ mạng SFC. |
-| **Giai đoạn 2: Giám sát, Điều phối & Kiểm chứng** | `monitoring/` (`Prometheus` + `Grafana`) → `resource-manager/` (`MAPE-K`) → `benchmarks/` (`01`–`04`, xuất CSV) → `docs/` | Thu thập chỉ số thời gian thực, tự động co giãn tài nguyên, đo đạc thực nghiệm và lưu tài liệu báo cáo. |
+| Giai đoạn 1: Hạ tầng và chuỗi VNF | `infra/wsl-single-node` (hoặc `multi-node-cluster`), `infra/multus`, `infra/governance`, `vnfs/` | Dựng cụm k3s, tách Management Plane và Data Plane, cô lập tài nguyên và nối chuỗi dịch vụ mạng SFC. |
+| Giai đoạn 2: Giám sát, điều phối và kiểm chứng | `monitoring/`, `resource-manager/`, `benchmarks/`, `docs/` | Thu thập chỉ số thời gian thực, tự động co giãn tài nguyên, đo đạc thực nghiệm và lưu tài liệu báo cáo. |
 
 ---
 
-## 3. Quy Trình Làm Việc Chuẩn Cho Mọi Thay Đổi Sau Này
+## 3. Quy trình làm việc chuẩn cho mọi thay đổi
 
-1. **Sửa đổi đúng nơi:** Mọi thay đổi thực hiện trên thư mục Windows `G:\My Drive\Thuctap\vnf-k8s-platform\`.
-2. **Đồng bộ & triển khai:** Chạy `scripts/sync-to-wsl.ps1` → build/apply trên WSL2 (theo skill `deploy-and-verify`).
-3. **Pass kiểm thử mới là xong (Definition of Done):** Bắt buộc chạy lại kịch bản `benchmarks/01`–`04` liên quan, kiểm tra pass hết, chép CSV mới về `benchmarks/results/`.
-4. **Cập nhật kiến thức:** Nếu có thay đổi về kiến trúc/IP/ngưỡng/lệnh chạy, cập nhật `docs/` để luôn khớp 100% với hệ thống thật.
-5. **Bàn giao phiên làm việc (`SESSION_HANDOFF.md`):** Đầu phiên đọc `AGENTS.md` + `vnf-k8s-platform/SESSION_HANDOFF.md` → Lập kế hoạch → Sửa trên Windows → Triển khai/Kiểm chứng (WSL2 hoặc GitHub Actions Cloud CI) → Cuối phiên cập nhật lại `SESSION_HANDOFF.md` bằng **tiếng Việt**, **đầy đủ – ngắn gọn – súc tích** rồi `git commit` & `git push`.
+1. **Sửa đúng nơi:** Thực hiện mọi chỉnh sửa trên thư mục Windows `g:\My Drive\Thuctap\vnf-k8s-platform\`.
+2. **Đồng bộ và triển khai:** Chạy `scripts/sync-to-wsl.ps1`, sau đó build và apply trên WSL2 theo skill `deploy-and-verify`.
+3. **Pass kiểm thử mới hoàn tất:** Bắt buộc chạy lại các kịch bản kiểm thử liên quan trong `benchmarks/`, kiểm tra đạt hết và lưu kết quả về `benchmarks/results/`.
+4. **Cập nhật tài liệu:** Nếu thay đổi kiến trúc, địa chỉ IP, ngưỡng co giãn hoặc lệnh chạy, cập nhật tương ứng trong `docs/`.
+5. **Bàn giao phiên làm việc:** Đầu phiên đọc `AGENTS.md` và `vnf-k8s-platform/SESSION_HANDOFF.md`; cuối phiên cập nhật lại `SESSION_HANDOFF.md` bằng tiếng Việt đầy đủ, ngắn gọn, súc tích rồi commit và push lên GitHub.
 
-### Workflow Làm Việc Theo Kế Hoạch & Tự Chạy Khi Tắt Máy
+### Workflow làm việc theo kế hoạch và tự chạy khi tắt máy
 
 ```mermaid
 flowchart LR
-    A["Đầu phiên: Đọc AGENTS.md + SESSION_HANDOFF.md"] --> B["Lập kế hoạch & Sửa mã nguồn (Windows)"]
+    A["Đầu phiên: Đọc AGENTS.md và SESSION_HANDOFF.md"] --> B["Lập kế hoạch và sửa mã nguồn trên Windows"]
     B --> C{"Kiểm chứng"}
-    C -->|Tại máy| D["sync-to-wsl.ps1 → k3s WSL2 → benchmarks/01-04"]
-    C -->|Tắt máy / Cloud| E["git push origin master → GitHub Actions CI"]
-    D --> F["Cập nhật SESSION_HANDOFF.md (Tiếng Việt) → git push"]
+    C -->|Tại máy| D["sync-to-wsl.ps1 -> k3s WSL2 -> benchmarks"]
+    C -->|Tắt máy / Cloud| E["git push origin master -> GitHub Actions CI"]
+    D --> F["Cập nhật SESSION_HANDOFF.md (Tiếng Việt) -> git push"]
     E --> F
 ```
 
 ---
 
-## 4. Quy Trình Biến Lỗi Lặp Lại Thành Quy Tắc (Error-to-Rule)
+## 4. Biến lỗi lặp lại thành quy tắc (Error-to-Rule)
 
-- **Lỗi xảy ra lần 1:** Sửa bình thường, **chưa cần** thêm ngay quy tắc phòng xa vào `AGENTS.md`.
-- **Lỗi lặp lại lần 2 (ở phiên khác):** Dán ngay prompt mẫu bên dưới để Agent tự chẩn đoán và cập nhật 1 dòng quy tắc ngắn (kích hoạt skill `error-to-rule`):
+- **Lỗi xảy ra lần đầu:** Sửa bình thường, chưa cần thêm quy tắc vào `AGENTS.md`.
+- **Lỗi lặp lại từ lần thứ 2:** Yêu cầu Agent tự chẩn đoán nguyên nhân gốc và thêm 1 quy tắc ngắn (1–2 dòng) vào đúng file `AGENTS.md` theo mẫu:
 
-> *"Bạn vừa lặp lại lỗi [mô tả lỗi] giống lần trước. Hãy nhìn lại xem vì sao lại sai, rồi đề xuất một quy tắc ngắn (1–2 dòng) để thêm vào đúng file `AGENTS.md` (gốc hoặc hướng dẫn con) sao cho lần sau không tái diễn lỗi này nữa."*
+> Bạn vừa lặp lại lỗi [mô tả lỗi] giống lần trước. Hãy kiểm tra nguyên nhân gốc và đề xuất 1 quy tắc ngắn (1–2 dòng) vào đúng file AGENTS.md để không tái diễn nữa.
 
 ---
 
-## 5. Prompt Mẫu Nhanh Khi Bạn Muốn Học Hoặc Mở Rộng Đồ Án
+## 5. Gợi ý câu lệnh nhanh khi học hoặc mở rộng đồ án
 
-- **Học hiểu từng phần:** *"Giải thích cho mình cách `vnf-firewall` và `vnf-router` chuyển tiếp gói tin, liên hệ với môn Mạng máy tính và Hệ điều hành."* (tự kích hoạt skill `study-and-explain`).
-- **Thêm tính năng mới:** *"Mình muốn bổ sung thêm [tính năng X], hãy kiểm tra hướng dẫn con liên quan, triển khai và chạy kiểm chứng theo quy trình `deploy-and-verify`."*
-- **Lưu quy tắc mới từ lỗi lặp lại:** Dùng prompt mẫu ở Mục 4 (tự kích hoạt skill `error-to-rule`, hoặc dùng lệnh `/learn`).
-- **Chạy kiểm thử trên Cloud khi đã tắt máy:** Chỉ cần `git push origin master` (hoặc bấm **Run workflow** trong tab **Actions → VNF-K8s Cloud Deploy & Benchmark** trên GitHub web/điện thoại). Máy chủ Ubuntu 24.04 của GitHub sẽ tự cài `k3s` + `Multus`, chạy đủ 4 bài benchmark và tự commit CSV mới về `benchmarks/results/`.
+- **Học hiểu từng phần:** Hãy giải thích cách vnf-firewall và vnf-router chuyển tiếp gói tin, liên hệ với môn Mạng máy tính và Hệ điều hành.
+- **Thêm tính năng mới:** Mình muốn bổ sung thêm [tính năng X], hãy kiểm tra hướng dẫn con liên quan, triển khai và chạy kiểm chứng theo quy trình `deploy-and-verify`.
+- **Chạy kiểm thử trên Cloud khi tắt máy:** Chạy `git push origin master` hoặc bấm **Run workflow** trong tab Actions trên GitHub; máy chủ Ubuntu 24.04 của GitHub sẽ tự dựng cụm, chạy đủ bộ kiểm thử và commit kết quả mới về repository.

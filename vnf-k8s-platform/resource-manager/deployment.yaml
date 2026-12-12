@@ -21,6 +21,7 @@ spec:
         prometheus.io/port: "9105"
     spec:
       serviceAccountName: vnf-resource-manager
+      terminationGracePeriodSeconds: 5
       containers:
         - name: controller
           image: vnf-resource-manager:1.0

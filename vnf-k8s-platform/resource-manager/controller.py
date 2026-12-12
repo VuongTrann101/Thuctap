@@ -10,6 +10,7 @@ import datetime
 import http.server
 import json
 import os
+import signal
 import ssl
 import threading
 import time
@@ -207,6 +208,16 @@ def mapek_loop() -> None:
 
 
 if __name__ == "__main__":
+    stop_event = threading.Event()
+
+    def handle_signal(signum, _frame):
+        print(f"[STOP] Received signal {signum}, shutting down cleanly...", flush=True)
+        stop_event.set()
+        os._exit(0)
+
+    signal.signal(signal.SIGTERM, handle_signal)
+    signal.signal(signal.SIGINT, handle_signal)
+
     t = threading.Thread(target=mapek_loop, daemon=True)
     t.start()
     http.server.ThreadingHTTPServer(("0.0.0.0", METRICS_PORT), MetricsHandler).serve_forever()

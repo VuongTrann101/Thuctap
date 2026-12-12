@@ -23,9 +23,49 @@ try:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
+    plt.rcParams.update(
+        {
+            "font.family": "sans-serif",
+            "font.sans-serif": ["Segoe UI", "Inter", "Liberation Sans", "DejaVu Sans", "Arial"],
+            "font.size": 10.5,
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "axes.edgecolor": "#cbd5e1",
+            "axes.labelcolor": "#334155",
+            "xtick.color": "#475569",
+            "ytick.color": "#475569",
+        }
+    )
     HAS_MPL = True
 except ImportError:
     HAS_MPL = False
+
+SVG_FONT = "Segoe UI, Inter, Liberation Sans, DejaVu Sans, sans-serif"
+
+COLUMN_LABELS = {
+    "mode": "Chế độ",
+    "configured_limit_mbps": "Ngưỡng (Mbps)",
+    "measured_sender_mbps": "Đầu gửi (Mbps)",
+    "measured_receiver_mbps": "Đầu nhận (Mbps)",
+    "retransmits": "Gói gửi lại",
+    "elapsed_sec": "Giây",
+    "phase": "Giai đoạn",
+    "observed_rps": "Tốc độ (RPS)",
+    "vnf_lb_desired": "LB mục tiêu",
+    "vnf_lb_ready": "LB sẵn sàng",
+    "vnf_backend_desired": "Backend mục tiêu",
+    "vnf_backend_ready": "Backend sẵn sàng",
+    "target_vnf": "VNF mục tiêu",
+    "fault_type": "Loại sự cố",
+    "pod_deleted": "Pod bị xóa",
+    "recovery_seconds": "Thời gian khôi phục (s)",
+    "status": "Trạng thái",
+    "controller": "Bộ điều khiển",
+    "cpu_millicores": "CPU (mCPU)",
+    "cpu_utilization_pct": "CPU (%)",
+    "vnf_lb_replicas": "Replica LB",
+    "vnf_backend_replicas": "Replica Backend",
+}
 
 
 def read_csv_dicts(path: pathlib.Path) -> list[dict[str, str]]:
@@ -50,14 +90,14 @@ def svg_bar_chart(
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">',
         '<rect width="100%" height="100%" fill="#ffffff"/>',
-        f'<text x="{w/2:.0f}" y="32" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="bold" fill="#1e293b">{html.escape(title)}</text>',
-        f'<text x="20" y="{mt + ph/2:.0f}" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#475569" transform="rotate(-90 20 {mt + ph/2:.0f})">{html.escape(ylabel)}</text>',
+        f'<text x="{w/2:.0f}" y="32" text-anchor="middle" font-family="{SVG_FONT}" font-size="16" font-weight="bold" fill="#1e293b">{html.escape(title)}</text>',
+        f'<text x="20" y="{mt + ph/2:.0f}" text-anchor="middle" font-family="{SVG_FONT}" font-size="12" fill="#475569" transform="rotate(-90 20 {mt + ph/2:.0f})">{html.escape(ylabel)}</text>',
     ]
     for i in range(6):
         val = max_val * i / 5.0
         y = mt + ph - (ph * i / 5.0)
         lines.append(f'<line x1="{ml}" y1="{y:.1f}" x2="{ml+pw}" y2="{y:.1f}" stroke="#e2e8f0" stroke-width="1"/>')
-        lines.append(f'<text x="{ml-8}" y="{y+4:.1f}" text-anchor="end" font-family="sans-serif" font-size="11" fill="#64748b">{val:.1f}</text>')
+        lines.append(f'<text x="{ml-8}" y="{y+4:.1f}" text-anchor="end" font-family="{SVG_FONT}" font-size="11" fill="#64748b">{val:.1f}</text>')
 
     n_groups = max(1, len(labels))
     n_ser = max(1, len(series))
@@ -72,14 +112,14 @@ def svg_bar_chart(
             bx = gx + si * bw
             by = mt + ph - bh
             lines.append(f'<rect x="{bx:.1f}" y="{by:.1f}" width="{bw-4:.1f}" height="{bh:.1f}" fill="{color}" rx="3"/>')
-            lines.append(f'<text x="{bx + (bw-4)/2:.1f}" y="{by-6:.1f}" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="bold" fill="#1e293b">{v:.2f}</text>')
-        lines.append(f'<text x="{ml + gi*gw + gw/2:.1f}" y="{mt+ph+24}" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#334155">{html.escape(lbl)}</text>')
+            lines.append(f'<text x="{bx + (bw-4)/2:.1f}" y="{by-6:.1f}" text-anchor="middle" font-family="{SVG_FONT}" font-size="11" font-weight="bold" fill="#1e293b">{v:.2f}</text>')
+        lines.append(f'<text x="{ml + gi*gw + gw/2:.1f}" y="{mt+ph+24}" text-anchor="middle" font-family="{SVG_FONT}" font-size="12" fill="#334155">{html.escape(lbl)}</text>')
 
     for si, (sname, _, color) in enumerate(series):
         lx = ml + si * 190
         ly = h - 22
         lines.append(f'<rect x="{lx}" y="{ly-10}" width="12" height="12" fill="{color}" rx="2"/>')
-        lines.append(f'<text x="{lx+18}" y="{ly}" font-family="sans-serif" font-size="12" fill="#334155">{html.escape(sname)}</text>')
+        lines.append(f'<text x="{lx+18}" y="{ly}" font-family="{SVG_FONT}" font-size="12" fill="#334155">{html.escape(sname)}</text>')
 
     lines.append(f'<line x1="{ml}" y1="{mt}" x2="{ml}" y2="{mt+ph}" stroke="#94a3b8" stroke-width="1.5"/>')
     lines.append(f'<line x1="{ml}" y1="{mt+ph}" x2="{ml+pw}" y2="{mt+ph}" stroke="#94a3b8" stroke-width="1.5"/>')
@@ -106,19 +146,19 @@ def svg_line_chart(
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">',
         '<rect width="100%" height="100%" fill="#ffffff"/>',
-        f'<text x="{w/2:.0f}" y="32" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="bold" fill="#1e293b">{html.escape(title)}</text>',
-        f'<text x="{ml + pw/2:.0f}" y="{h-36}" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#475569">{html.escape(xlabel)}</text>',
-        f'<text x="20" y="{mt + ph/2:.0f}" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#475569" transform="rotate(-90 20 {mt + ph/2:.0f})">{html.escape(ylabel)}</text>',
+        f'<text x="{w/2:.0f}" y="32" text-anchor="middle" font-family="{SVG_FONT}" font-size="16" font-weight="bold" fill="#1e293b">{html.escape(title)}</text>',
+        f'<text x="{ml + pw/2:.0f}" y="{h-36}" text-anchor="middle" font-family="{SVG_FONT}" font-size="12" fill="#475569">{html.escape(xlabel)}</text>',
+        f'<text x="20" y="{mt + ph/2:.0f}" text-anchor="middle" font-family="{SVG_FONT}" font-size="12" fill="#475569" transform="rotate(-90 20 {mt + ph/2:.0f})">{html.escape(ylabel)}</text>',
     ]
     for i in range(6):
         val = max_y * i / 5.0
         y = mt + ph - (ph * i / 5.0)
         lines.append(f'<line x1="{ml}" y1="{y:.1f}" x2="{ml+pw}" y2="{y:.1f}" stroke="#e2e8f0" stroke-width="1"/>')
-        lines.append(f'<text x="{ml-8}" y="{y+4:.1f}" text-anchor="end" font-family="sans-serif" font-size="11" fill="#64748b">{val:.1f}</text>')
+        lines.append(f'<text x="{ml-8}" y="{y+4:.1f}" text-anchor="end" font-family="{SVG_FONT}" font-size="11" fill="#64748b">{val:.1f}</text>')
 
     for xv in xs[:: max(1, len(xs) // 8)]:
         px = ml + ((xv - min_x) / span_x) * pw
-        lines.append(f'<text x="{px:.1f}" y="{mt+ph+18}" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#64748b">{xv:.0f}</text>')
+        lines.append(f'<text x="{px:.1f}" y="{mt+ph+18}" text-anchor="middle" font-family="{SVG_FONT}" font-size="11" fill="#64748b">{xv:.0f}</text>')
 
     for sname, vals, color in series:
         pts = []
@@ -136,7 +176,7 @@ def svg_line_chart(
         lx = ml + si * 220
         ly = h - 14
         lines.append(f'<rect x="{lx}" y="{ly-10}" width="14" height="4" fill="{color}"/>')
-        lines.append(f'<text x="{lx+20}" y="{ly-4}" font-family="sans-serif" font-size="12" fill="#334155">{html.escape(sname)}</text>')
+        lines.append(f'<text x="{lx+20}" y="{ly-4}" font-family="{SVG_FONT}" font-size="12" fill="#334155">{html.escape(sname)}</text>')
 
     lines.append(f'<line x1="{ml}" y1="{mt}" x2="{ml}" y2="{mt+ph}" stroke="#94a3b8" stroke-width="1.5"/>')
     lines.append(f'<line x1="{ml}" y1="{mt+ph}" x2="{ml+pw}" y2="{mt+ph}" stroke="#94a3b8" stroke-width="1.5"/>')
@@ -368,10 +408,11 @@ def generate_comparison_chart(rows: list[dict[str, str]]) -> str | None:
 
 def format_md_table(rows: list[dict[str, str]]) -> str:
     if not rows:
-        return "_Chưa có dữ liệu._\n"
+        return "Chưa có dữ liệu.\n"
     headers = list(rows[0].keys())
+    display_headers = [COLUMN_LABELS.get(h, h) for h in headers]
     out = [
-        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join(display_headers) + " |",
         "| " + " | ".join(["---"] * len(headers)) + " |",
     ]
     for r in rows:
@@ -392,30 +433,31 @@ def main() -> None:
     c4 = generate_comparison_chart(cmp_rows)
 
     now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    backend_label = "matplotlib PNG+SVG" if HAS_MPL else "pure-Python SVG"
     md: list[str] = [
-        "# Tổng Hợp Kết Quả Thực Nghiệm Tự Động (`vnf-k8s-platform`)",
+        "# Tổng hợp kết quả thực nghiệm (vnf-k8s-platform)",
         "",
-        f"> Cập nhật tự động từ dữ liệu CSV thực nghiệm lúc **{now_utc}** (Backend đồ họa: `{'matplotlib PNG+SVG' if HAS_MPL else 'pure-Python SVG'}`).",
+        f"Cập nhật tự động từ dữ liệu CSV thực nghiệm lúc {now_utc} (bộ vẽ: {backend_label}).",
         "",
-        "## 1. Định Hình Băng Thông QoS Với Linux `tc (TBF)` Trên `vnf-firewall`",
+        "## 1. Định hình băng thông QoS với Linux tc (TBF) trên vnf-firewall",
         "",
     ]
     if c1:
         md.extend([f"![QoS Throughput]({c1})", ""])
     md.extend([format_md_table(qos_rows), ""])
 
-    md.extend(["## 2. Co Giãn Tài Nguyên Khép Kín `MAPE-K` & Chống Dao Động (Anti-Flapping)", ""])
+    md.extend(["## 2. Co giãn tài nguyên khép kín MAPE-K và chống dao động", ""])
     if c2:
         md.extend([f"![MAPE-K Autoscaling]({c2})", ""])
     md.extend([format_md_table(auto_rows), ""])
 
-    md.extend(["## 3. Tự Phục Hồi Sự Cố (Self-Healing MTTR) Khi Xóa Nóng Pod VNF", ""])
+    md.extend(["## 3. Tự phục hồi sự cố (Self-Healing MTTR) khi xóa nóng Pod VNF", ""])
     if c3:
         md.extend([f"![Self-Healing MTTR]({c3})", ""])
     md.extend([format_md_table(mttr_rows), ""])
 
     if cmp_rows:
-        md.extend(["## 4. Đối Sánh `Custom MAPE-K (Network RPS)` vs `Kubernetes HPA (CPU%)`", ""])
+        md.extend(["## 4. Đối sánh Custom MAPE-K (Network RPS) và Kubernetes HPA (CPU%)", ""])
         if c4:
             md.extend([f"![MAPE-K vs HPA]({c4})", ""])
         md.extend([format_md_table(cmp_rows), ""])

@@ -1,23 +1,23 @@
-# Tổng Hợp Kết Quả Thực Nghiệm Tự Động (`vnf-k8s-platform`)
+# Tổng hợp kết quả thực nghiệm (vnf-k8s-platform)
 
-> Cập nhật tự động từ dữ liệu CSV thực nghiệm lúc **2026-12-12 15:53:24 UTC** (Backend đồ họa: `pure-Python SVG`).
+Cập nhật tự động từ dữ liệu CSV thực nghiệm lúc 2026-12-12 16:01:05 UTC (bộ vẽ: matplotlib PNG+SVG).
 
-## 1. Định Hình Băng Thông QoS Với Linux `tc (TBF)` Trên `vnf-firewall`
+## 1. Định hình băng thông QoS với Linux tc (TBF) trên vnf-firewall
 
-![QoS Throughput](charts/01_qos_throughput.svg)
+![QoS Throughput](charts/01_qos_throughput.png)
 
-| mode | configured_limit_mbps | measured_sender_mbps | measured_receiver_mbps | retransmits |
+| Chế độ | Ngưỡng (Mbps) | Đầu gửi (Mbps) | Đầu nhận (Mbps) | Gói gửi lại |
 | --- | --- | --- | --- | --- |
 | baseline_unlimited | unlimited | 13153.22 | 13153.08 | 3017 |
 | tc_tbf_50mbit | 50 | 49.15 | 47.81 | 16 |
 | tc_tbf_10mbit | 10 | 9.83 | 9.52 | 21 |
 
 
-## 2. Co Giãn Tài Nguyên Khép Kín `MAPE-K` & Chống Dao Động (Anti-Flapping)
+## 2. Co giãn tài nguyên khép kín MAPE-K và chống dao động
 
-![MAPE-K Autoscaling](charts/02_mapek_autoscale.svg)
+![MAPE-K Autoscaling](charts/02_mapek_autoscale.png)
 
-| elapsed_sec | phase | observed_rps | vnf_lb_desired | vnf_lb_ready | vnf_backend_desired | vnf_backend_ready |
+| Giây | Giai đoạn | Tốc độ (RPS) | LB mục tiêu | LB sẵn sàng | Backend mục tiêu | Backend sẵn sàng |
 | --- | --- | --- | --- | --- | --- | --- |
 | 0 | load_high | 0.00 | 1 | 1 | 1 | 1 |
 | 5 | load_high | 42.79 | 1 | 1 | 1 | 1 |
@@ -46,21 +46,21 @@
 | 120 | cooldown_idle | 0.00 | 1 | 1 | 1 | 1 |
 
 
-## 3. Tự Phục Hồi Sự Cố (Self-Healing MTTR) Khi Xóa Nóng Pod VNF
+## 3. Tự phục hồi sự cố (Self-Healing MTTR) khi xóa nóng Pod VNF
 
-![Self-Healing MTTR](charts/03_self_healing_mttr.svg)
+![Self-Healing MTTR](charts/03_self_healing_mttr.png)
 
-| target_vnf | fault_type | pod_deleted | recovery_seconds | status |
+| VNF mục tiêu | Loại sự cố | Pod bị xóa | Thời gian khôi phục (s) | Trạng thái |
 | --- | --- | --- | --- | --- |
 | vnf-firewall | pod_kill | vnf-firewall-784b4f984c-9dkms | 5.56 | RECOVERED |
 | vnf-lb | pod_kill | vnf-lb-654d6c857f-5l4wm | 2.87 | RECOVERED |
 
 
-## 4. Đối Sánh `Custom MAPE-K (Network RPS)` vs `Kubernetes HPA (CPU%)`
+## 4. Đối sánh Custom MAPE-K (Network RPS) và Kubernetes HPA (CPU%)
 
-![MAPE-K vs HPA](charts/04_mapek_vs_hpa.svg)
+![MAPE-K vs HPA](charts/04_mapek_vs_hpa.png)
 
-| controller | elapsed_sec | observed_rps | cpu_millicores | cpu_utilization_pct | vnf_lb_replicas | vnf_backend_replicas |
+| Bộ điều khiển | Giây | Tốc độ (RPS) | CPU (mCPU) | CPU (%) | Replica LB | Replica Backend |
 | --- | --- | --- | --- | --- | --- | --- |
 | k8s_hpa_cpu | 0 | 0.06 | 0.00 | 0.0 | 1 | 1 |
 | k8s_hpa_cpu | 5 | 174.36 | 0.00 | 0.0 | 1 | 1 |

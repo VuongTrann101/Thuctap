@@ -1,53 +1,55 @@
-# 01. Kiến Trúc Hệ Thống & Lý Thuyết Nền Tảng (Giải Thích Cho Người Mới)
+# 01. Kiến trúc hệ thống và lý thuyết nền tảng
 
-Tài liệu này giúp bạn hiểu rõ **bản chất kỹ thuật** của toàn bộ đồ án từ góc độ người mới bắt đầu, đồng thời thấy được cách hệ thống kết nối trực tiếp với **5 môn học chuyên ngành** của bạn.
+Tài liệu này giúp bạn nắm rõ bản chất kỹ thuật của đồ án từ góc độ dễ hiểu nhất, đồng thời thấy được cách hệ thống gắn kết trực tiếp với 5 môn học chuyên ngành.
 
 ---
 
 ## 1. NFV, VNF và CNF là gì?
 
-- **Trước đây (mạng truyền thống):** Để làm Tường lửa (Firewall), Định tuyến (Router), hay Cân bằng tải (Load Balancer), nhà mạng phải mua các **thiết bị phần cứng chuyên dụng đắt tiền** (Cisco, Juniper, F5...). Muốn nâng cấp băng thông phải mua thêm phần cứng và kéo dây lại.
-- **NFV (Network Functions Virtualization - Ảo hóa chức năng mạng):** Thay vì gắn chặt phần mềm vào phần cứng chuyên dụng, ta tách chức năng mạng thành phần mềm chạy trên máy chủ x86 phổ thông — gọi là **VNF (Virtual Network Function)**.
-- **CNF (Cloud-Native Network Function):** Là thế hệ hiện đại của VNF — đóng gói mỗi chức năng mạng thành **Container** gọn nhẹ và quản lý vòng đời tự động bằng **Kubernetes** (thay vì chạy máy ảo OpenStack cồng kềnh tốn RAM).
+- **Mạng truyền thống:** Để chạy Firewall, Router hay Load Balancer, nhà mạng phải mua thiết bị phần cứng chuyên dụng đắt tiền (Cisco, Juniper, F5). Khi cần tăng băng thông, phải mua thêm thiết bị và đấu nối lại dây.
+- **NFV (Ảo hóa chức năng mạng):** Tách phần mềm xử lý mạng ra khỏi phần cứng chuyên dụng để chạy trên máy chủ x86 phổ thông; mỗi chức năng phần mềm đó gọi là một VNF.
+- **CNF (Chức năng mạng Cloud-Native):** Thế hệ hiện đại của VNF — đóng gói mỗi chức năng mạng thành container gọn nhẹ và điều phối vòng đời tự động bằng Kubernetes thay vì máy ảo OpenStack cồng kềnh.
 
-> **Tại sao dùng `k3s` thay vì OpenStack?**
-> OpenStack ảo hóa bằng máy ảo (VM), khởi động mất hàng chục giây đến hàng phút và cần hàng chục GB RAM chỉ để chạy lớp điều khiển. `k3s` là Kubernetes chuẩn đạt chứng nhận CNCF nhưng tối giản bộ nhớ (~500MB RAM), khởi động VNF container chỉ mất vài giây, cực kỳ phù hợp cho cả laptop sinh viên lẫn mô hình Telco Cloud hiện đại (như Rakuten Mobile tại Nhật Bản).
-
----
-
-## 2. Tại Sao Phải Tách Management Plane và Data Plane (Multus CNI)?
-
-Trong Kubernetes mặc định, mỗi Pod chỉ có **duy nhất 1 card mạng (`eth0`)**. Nếu bạn cho cả lưu lượng khách hàng lẫn lệnh quản trị của Kubernetes đi chung 1 card mạng thì:
-1. Lưu lượng tấn công hoặc quá tải trên Data Plane có thể làm nghẽn kết nối điều khiển cụm Kubernetes.
-2. Không thể tạo cấu trúc **nối chuỗi dịch vụ mạng (Service Function Chaining - SFC)** đi qua nhiều trạm kiểm soát tuần tự (`Client → Firewall → Router → Server`).
-
-**Giải pháp của đồ án:** Dùng **Multus CNI** gắn thêm card mạng ảo (`net1`, `net2`) cho các VNF:
-- **`eth0` (Flannel CNI — Management Plane):** Dùng cho Kubernetes API, DNS nội bộ (`CoreDNS`), `Prometheus` thu thập thông số, `Grafana`, và `Resource Manager`.
-- **`net1`, `net2` (Multus Bridge CNI — Data Plane):** Tạo 3 phân đoạn mạng L2/L3 tách biệt hoàn toàn:
-  1. `net-access` (`10.10.1.0/24` trên bridge `br-access`): nối `traffic-client` (`10.10.1.100`) ↔ `vnf-firewall` (`10.10.1.10`).
-  2. `net-mid` (`10.10.2.0/24` trên bridge `br-mid`): nối `vnf-firewall` (`10.10.2.10`) ↔ `vnf-router` (`10.10.2.20`).
-  3. `net-core` / `net-core-pool` (`10.10.3.0/24` trên bridge `br-core`): nối `vnf-router` (`10.10.3.20`) ↔ `vnf-iperf-server` (`10.10.3.100`) và các Pod `vnf-lb` được mở rộng động.
+**Vì sao chọn k3s thay vì OpenStack?**
+OpenStack chạy dựa trên máy ảo (VM), khởi động mất hàng chục giây đến vài phút và tiêu tốn hàng chục GB RAM cho lớp điều khiển. Trong khi đó, k3s là Kubernetes đạt chuẩn CNCF nhưng rất gọn nhẹ (khoảng 500 MB RAM), khởi động container VNF chỉ mất vài giây, phù hợp cả với máy sinh viên lẫn mô hình Telco Cloud hiện đại.
 
 ---
 
-## 3. Ánh Xạ Kiến Trúc Chuẩn ETSI NFV Vào Đồ Án
+## 2. Tại sao phải tách Management Plane và Data Plane?
 
-| Thành phần chuẩn ETSI NFV | Thành phần tương ứng trong `vnf-k8s-platform` |
+Trong Kubernetes mặc định, mỗi Pod chỉ có một card mạng duy nhất (`eth0`). Nếu cho cả lưu lượng người dùng và lệnh quản trị cụm đi chung một card mạng:
+
+1. Lưu lượng lớn hoặc tấn công trên Data Plane dễ làm nghẽn kênh điều khiển cụm Kubernetes.
+2. Không thể định tuyến lưu lượng qua nhiều trạm kiểm soát tuần tự theo chuỗi dịch vụ mạng (Service Function Chaining).
+
+**Giải pháp của đồ án:** Dùng Multus CNI gắn thêm các giao diện mạng ảo (`net1`, `net2`) cho từng VNF:
+
+- **`eth0` (Flannel CNI — Management Plane):** Phục vụ giao tiếp Kubernetes API, DNS nội bộ (CoreDNS), Prometheus thu thập chỉ số, Grafana và Resource Manager.
+- **`net1`, `net2` (Multus Bridge CNI — Data Plane):** Chia thành 3 phân đoạn mạng L2/L3 tách biệt hoàn toàn:
+  1. `net-access` (10.10.1.0/24 qua bridge `br-access`): nối traffic-client (10.10.1.100) với vnf-firewall (10.10.1.10).
+  2. `net-mid` (10.10.2.0/24 qua bridge `br-mid`): nối vnf-firewall (10.10.2.10) với vnf-router (10.10.2.20).
+  3. `net-core` và `net-core-pool` (10.10.3.0/24 qua bridge `br-core`): nối vnf-router (10.10.3.20) với vnf-iperf-server (10.10.3.100) cùng các Pod vnf-lb khi co giãn động.
+
+---
+
+## 3. Ánh xạ kiến trúc chuẩn ETSI NFV vào đồ án
+
+| Thành phần ETSI NFV | Thành phần tương ứng trong hệ thống |
 | :--- | :--- |
-| **NFVI** (Hạ tầng ảo hóa) | Hệ điều hành Linux (WSL2/Ubuntu Server) + Nhân Linux (`Network Namespace`, `cgroups v2`, `veth`, `bridge`, `netfilter`, `tc`) + `k3s` + `Multus CNI` |
-| **VNF / CNF** (Chức năng mạng ảo) | `vnf-firewall` (iptables + tc), `vnf-router` (L3 routing + VIP), `vnf-lb` (HAProxy HTTP + TLS 1.3), `vnf-backend` (NGINX) |
-| **VIM** (Quản lý hạ tầng ảo hóa) | Kubernetes Control Plane (`kube-apiserver`, `kube-scheduler`, `kubelet`, `ResourceQuota`, `LimitRange`) |
-| **VNFM / NFVO** (Quản lý & Điều phối VNF) | **Custom `vnf-resource-manager`** chạy vòng lặp **MAPE-K** (Monitor – Analyze – Plan – Execute – Knowledge) |
-| **OSS / Monitoring** | `Prometheus` (thu thập chỉ số mỗi 5s) + `Grafana` (trực quan hóa thời gian thực) |
+| NFVI (Hạ tầng ảo hóa) | Linux (WSL2 / Ubuntu Server), các cơ chế nhân Linux (`Network Namespace`, `cgroups v2`, `veth`, `bridge`, `netfilter`, `tc`), k3s và Multus CNI. |
+| VNF / CNF (Chức năng mạng) | vnf-firewall (iptables + tc), vnf-router (định tuyến L3 + VIP), vnf-lb (HAProxy HTTP + TLS 1.3), vnf-backend (NGINX). |
+| VIM (Quản lý hạ tầng) | Kubernetes Control Plane (kube-apiserver, kube-scheduler, kubelet, ResourceQuota, LimitRange). |
+| VNFM / NFVO (Điều phối VNF) | Bộ điều khiển tự động vnf-resource-manager chạy vòng lặp MAPE-K (Monitor – Analyze – Plan – Execute – Knowledge). |
+| OSS / Monitoring | Prometheus (thu thập chỉ số mỗi 5 giây) và Grafana (hiển thị biểu đồ thời gian thực). |
 
 ---
 
-## 4. Cách Vòng Lặp Quản Lý Tài Nguyên Tự Động (MAPE-K) Hoạt Động
+## 4. Cơ chế hoạt động của vòng lặp tự co giãn MAPE-K
 
-1. **Monitor (Giám sát):** Mỗi 5 giây, `vnf-resource-manager` gọi HTTP API của Prometheus lấy tốc độ request thực tế (`vnf_rm_observed_rps` từ HAProxy `http_in`/`https_in`) và băng thông Data Plane (`vnf_firewall_rx_bps`).
-2. **Analyze (Phân tích):** So sánh với ngưỡng:
-   - Nếu `RPS >= 30` liên tiếp **2 chu kỳ** (10 giây) → quyết định **Scale-Out** (tăng thêm Pod `vnf-lb` và `vnf-backend`, tối đa 4 bản sao).
-   - Nếu `RPS <= 10` liên tiếp **4 chu kỳ** (20 giây) → quyết định **Scale-In** (giảm dần 1 bản sao, tối thiểu 1).
-   - Áp dụng **Cooldown 25 giây** sau mỗi lần scale và cơ chế đếm chuỗi liên tiếp (*hysteresis*) để chống dao động bật/tắt liên tục (*flapping*).
-3. **Plan & Execute (Lập kế hoạch & Thực thi):** Gửi HTTP `PATCH` có xác thực ServiceAccount Token + TLS CA tới Kubernetes Scale API để thay đổi số `replicas`.
-4. **Knowledge (Lưu vết):** Ghi lại toàn bộ quyết định vào file CSV (`/tmp/rm-decisions.csv`) và xuất metric Prometheus tại `:9105/metrics`.
+1. **Monitor (Giám sát):** Cứ mỗi 5 giây, vnf-resource-manager truy vấn Prometheus để lấy tốc độ request thực tế (`vnf_rm_observed_rps` từ HAProxy) và thông lượng Data Plane trên tường lửa (`vnf_firewall_rx_bps`).
+2. **Analyze (Phân tích):** So sánh tốc độ request với hai ngưỡng:
+   - Khi tốc độ từ 30 RPS trở lên trong 2 chu kỳ liên tiếp (10 giây), hệ thống quyết định Scale-Out cho cả vnf-lb và vnf-backend (tối đa 4 bản sao).
+   - Khi tốc độ giảm xuống từ 10 RPS trở xuống trong 4 chu kỳ liên tiếp (20 giây), hệ thống quyết định Scale-In giảm từng bước về tối thiểu 1 bản sao.
+   - Áp dụng thời gian nghỉ Cooldown 25 giây sau mỗi lần co giãn kết hợp bộ đếm chuỗi liên tiếp (hysteresis) để tránh bật/tắt Pod liên tục.
+3. **Plan và Execute (Lập kế hoạch và thực thi):** Gửi yêu cầu `PATCH` có xác thực ServiceAccount Token và TLS CA tới Kubernetes Scale API để cập nhật số lượng replica.
+4. **Knowledge (Lưu vết):** Ghi lại toàn bộ quyết định vào file `/tmp/rm-decisions.csv` và xuất chỉ số Prometheus tại cổng 9105 (`/metrics`).
