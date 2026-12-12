@@ -39,6 +39,10 @@ spec:
               value: "30"
             - name: SCALE_IN_RPS
               value: "10"
+            - name: SCALE_OUT_BPS
+              value: "80000000"
+            - name: SCALE_IN_BPS
+              value: "5000000"
             - name: MIN_REPLICAS
               value: "1"
             - name: MAX_REPLICAS
