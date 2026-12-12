@@ -1,3 +1,33 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vnf-router-sa
+  namespace: vnf-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vnf-router-pod-reader
+  namespace: vnf-system
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vnf-router-pod-reader-binding
+  namespace: vnf-system
+subjects:
+  - kind: ServiceAccount
+    name: vnf-router-sa
+    namespace: vnf-system
+roleRef:
+  kind: Role
+  name: vnf-router-pod-reader
+  apiGroup: rbac.authorization.k8s.io
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -26,12 +56,14 @@ spec:
         prometheus.io/scrape: "true"
         prometheus.io/port: "9102"
     spec:
+      serviceAccountName: vnf-router-sa
       containers:
         - name: router
           image: vnf-router:1.0
           imagePullPolicy: IfNotPresent
           securityContext:
-            privileged: true
+            capabilities:
+              add: ["NET_ADMIN", "NET_RAW"]
           ports:
             - containerPort: 9102
               name: metrics
