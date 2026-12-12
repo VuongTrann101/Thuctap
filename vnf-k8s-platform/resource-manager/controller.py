@@ -25,6 +25,8 @@ TARGETS = os.environ.get("SCALE_TARGETS", "vnf-lb,vnf-backend").split(",")
 POLL_INTERVAL = int(os.environ.get("POLL_INTERVAL_SEC", "5"))
 SCALE_OUT_RPS = float(os.environ.get("SCALE_OUT_RPS", "30.0"))
 SCALE_IN_RPS = float(os.environ.get("SCALE_IN_RPS", "10.0"))
+SCALE_OUT_BPS = float(os.environ.get("SCALE_OUT_BPS", "80000000"))
+SCALE_IN_BPS = float(os.environ.get("SCALE_IN_BPS", "5000000"))
 MIN_REPLICAS = int(os.environ.get("MIN_REPLICAS", "1"))
 MAX_REPLICAS = int(os.environ.get("MAX_REPLICAS", "4"))
 SCALE_OUT_STREAK = int(os.environ.get("SCALE_OUT_STREAK", "2"))
@@ -141,8 +143,9 @@ def mapek_loop() -> None:
 
     print(
         f"[START] VNF Resource Manager watching {TARGETS} | "
-        f"scale_out>={SCALE_OUT_RPS} rps (streak {SCALE_OUT_STREAK}), "
-        f"scale_in<={SCALE_IN_RPS} rps (streak {SCALE_IN_STREAK}), cooldown={COOLDOWN_SEC}s"
+        f"scale_out>={SCALE_OUT_RPS} rps or fw_bps>={SCALE_OUT_BPS:.0f} (streak {SCALE_OUT_STREAK}), "
+        f"scale_in<={SCALE_IN_RPS} rps and fw_bps<={SCALE_IN_BPS:.0f} (streak {SCALE_IN_STREAK}), "
+        f"cooldown={COOLDOWN_SEC}s"
     )
 
     while True:
@@ -161,10 +164,10 @@ def mapek_loop() -> None:
         desired = current
         action = "HOLD"
 
-        if rps >= SCALE_OUT_RPS:
+        if rps >= SCALE_OUT_RPS or fw_bps >= SCALE_OUT_BPS:
             high_streak += 1
             low_streak = 0
-        elif rps <= SCALE_IN_RPS:
+        elif rps <= SCALE_IN_RPS and fw_bps <= SCALE_IN_BPS:
             low_streak += 1
             high_streak = 0
         else:
