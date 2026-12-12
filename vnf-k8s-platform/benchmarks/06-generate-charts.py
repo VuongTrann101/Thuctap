@@ -63,8 +63,13 @@ COLUMN_LABELS = {
     "controller": "Bộ điều khiển",
     "cpu_millicores": "CPU (mCPU)",
     "cpu_utilization_pct": "CPU (%)",
+    "latency_ms": "Độ trễ (ms)",
     "vnf_lb_replicas": "Replica LB",
     "vnf_backend_replicas": "Replica Backend",
+    "target_udp_mbps": "Tải UDP đặt (Mbps)",
+    "measured_mbps": "Đo thực tế (Mbps)",
+    "jitter_ms": "Jitter (ms)",
+    "lost_percent": "Mất gói (%)",
 }
 
 
@@ -420,9 +425,108 @@ def format_md_table(rows: list[dict[str, str]]) -> str:
     return "\n".join(out) + "\n"
 
 
+def generate_architecture_diagram() -> str | None:
+    if not HAS_MPL:
+        return None
+    from matplotlib.patches import FancyBboxPatch
+
+    fig, ax = plt.subplots(figsize=(10.6, 5.2), dpi=220)
+    ax.set_xlim(0, 100)
+    ax.set_ylim(0, 54)
+    ax.axis("off")
+
+    # Background planes
+    mp = FancyBboxPatch((2, 31), 96, 19, boxstyle="round,pad=0.6", facecolor="#eff6ff", edgecolor="#3b82f6", linewidth=1.4)
+    dp = FancyBboxPatch((2, 3), 96, 23, boxstyle="round,pad=0.6", facecolor="#f0fdf4", edgecolor="#10b981", linewidth=1.4)
+    ax.add_patch(mp)
+    ax.add_patch(dp)
+
+    ax.text(4, 47.8, "Management Plane (Flannel CNI - eth0)", fontsize=11, fontweight="bold", color="#1d4ed8")
+    ax.text(4, 23.8, "Data Plane (Multus Bridge CNI - net1 / net2 - Service Function Chaining)", fontsize=11, fontweight="bold", color="#047857")
+
+    def draw_box(x, y, w, h, title, sub, fc, ec):
+        box = FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.4", facecolor=fc, edgecolor=ec, linewidth=1.3)
+        ax.add_patch(box)
+        ax.text(x + w / 2, y + h * 0.64, title, ha="center", va="center", fontsize=9.5, fontweight="bold", color="#0f172a")
+        ax.text(x + w / 2, y + h * 0.28, sub, ha="center", va="center", fontsize=8.0, color="#334155")
+
+    # Management Plane components
+    draw_box(7, 34, 23, 10.5, "Prometheus (:30090)", "Thu thập chỉ số mỗi 5s", "#ffffff", "#60a5fa")
+    draw_box(38, 34, 22, 10.5, "Grafana (:30300)", "Dashboard 8 biểu đồ", "#ffffff", "#60a5fa")
+    draw_box(68, 34, 27, 10.5, "Resource Manager (:9105)", "Vòng lặp MAPE-K (RPS + bps)", "#dbeafe", "#2563eb")
+
+    # Data Plane components
+    draw_box(4, 7.5, 16, 12.5, "traffic-client", "net1: 10.10.1.100\n(net-access)", "#ffffff", "#34d399")
+    draw_box(24, 7.5, 17, 12.5, "vnf-firewall", "10.10.1.10 / 2.10\niptables + tc QoS", "#fef3c7", "#f59e0b")
+    draw_box(45, 7.5, 16, 12.5, "vnf-router", "10.10.2.20 / 3.20\nL3 + VIP :8080/8443", "#ffffff", "#34d399")
+    draw_box(65, 14.5, 15, 7.5, "vnf-lb (1..4)", "HAProxy + TLS 1.3\nSecret vnf-lb-tls", "#dcfce7", "#16a34a")
+    draw_box(83, 14.5, 13, 7.5, "vnf-backend", "NGINX (1..4)\nNetworkPolicy", "#ffffff", "#16a34a")
+    draw_box(67, 5.0, 27, 6.8, "vnf-iperf-server (10.10.3.100)", "Đích đo thông lượng TCP / UDP (net-core)", "#ffffff", "#34d399")
+
+    # Arrows
+    arrow_kw = dict(arrowstyle="-|>", lw=1.6, color="#334155", mutation_scale=12)
+    ax.annotate("", xy=(38, 39.2), xytext=(30, 39.2), arrowprops=arrow_kw)
+    ax.annotate("", xy=(68, 41.2), xytext=(30, 41.2), arrowprops=dict(arrowstyle="-|>", lw=1.2, ls="--", color="#2563eb", mutation_scale=11, connectionstyle="arc3,rad=-0.18"))
+    ax.annotate("", xy=(72.5, 22.4), xytext=(80, 34), arrowprops=dict(arrowstyle="-|>", lw=1.4, ls="--", color="#1d4ed8", mutation_scale=11))
+    ax.annotate("", xy=(89.5, 22.4), xytext=(83, 34), arrowprops=dict(arrowstyle="-|>", lw=1.4, ls="--", color="#1d4ed8", mutation_scale=11))
+
+    ax.annotate("", xy=(24, 13.7), xytext=(20, 13.7), arrowprops=arrow_kw)
+    ax.annotate("", xy=(45, 13.7), xytext=(41, 13.7), arrowprops=arrow_kw)
+    ax.annotate("", xy=(65, 18.2), xytext=(61, 15.5), arrowprops=arrow_kw)
+    ax.annotate("", xy=(83, 18.2), xytext=(80, 18.2), arrowprops=arrow_kw)
+    ax.annotate("", xy=(67, 8.4), xytext=(61, 11.5), arrowprops=arrow_kw)
+
+    ax.set_title("Kiến trúc hệ thống VNF-K8s Platform (ETSI NFV / CNF)", fontsize=12.5, fontweight="bold", pad=8)
+    out_png = CHARTS_DIR / "00_architecture_sfc.png"
+    fig.tight_layout()
+    fig.savefig(out_png, dpi=220)
+    plt.close(fig)
+    return "charts/00_architecture_sfc.png"
+
+
+def generate_mapek_diagram() -> str | None:
+    if not HAS_MPL:
+        return None
+    from matplotlib.patches import FancyBboxPatch
+
+    fig, ax = plt.subplots(figsize=(9.6, 4.4), dpi=220)
+    ax.set_xlim(0, 100)
+    ax.set_ylim(0, 46)
+    ax.axis("off")
+
+    def box(x, y, w, h, title, sub, fc, ec):
+        p = FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.5", facecolor=fc, edgecolor=ec, linewidth=1.4)
+        ax.add_patch(p)
+        ax.text(x + w / 2, y + h * 0.65, title, ha="center", va="center", fontsize=10, fontweight="bold", color="#0f172a")
+        ax.text(x + w / 2, y + h * 0.28, sub, ha="center", va="center", fontsize=8.3, color="#334155")
+
+    box(4, 24, 20, 14, "1. Monitor", "Truy vấn Prometheus (5s)\nRPS & Firewall bps", "#dbeafe", "#2563eb")
+    box(29, 24, 22, 14, "2. Analyze", "Hysteresis + Streak\nRPS>=30 | bps>=80M", "#fef3c7", "#d97706")
+    box(56, 24, 19, 14, "3. Plan", "Cooldown 25s\nTính replicas (1..4)", "#dcfce7", "#16a34a")
+    box(79, 24, 17, 14, "4. Execute", "PATCH K8s Scale API\nvnf-lb & vnf-backend", "#f3e8ff", "#7c3aed")
+    box(25, 4, 50, 12, "Knowledge (Tri thức & Giám sát)", "Lưu lịch sử quyết định (rm_decisions.csv) & xuất :9105/metrics", "#f1f5f9", "#64748b")
+
+    akw = dict(arrowstyle="-|>", lw=1.7, color="#334155", mutation_scale=13)
+    ax.annotate("", xy=(29, 31), xytext=(24, 31), arrowprops=akw)
+    ax.annotate("", xy=(56, 31), xytext=(51, 31), arrowprops=akw)
+    ax.annotate("", xy=(79, 31), xytext=(75, 31), arrowprops=akw)
+    ax.annotate("", xy=(75, 10), xytext=(87.5, 24), arrowprops=dict(arrowstyle="-|>", lw=1.4, color="#64748b", mutation_scale=12, connectionstyle="arc3,rad=-0.2"))
+    ax.annotate("", xy=(14, 24), xytext=(25, 10), arrowprops=dict(arrowstyle="-|>", lw=1.4, ls="--", color="#2563eb", mutation_scale=12, connectionstyle="arc3,rad=-0.2"))
+
+    ax.set_title("Vòng lặp quản lý tài nguyên tự động MAPE-K chống dao động", fontsize=12.5, fontweight="bold", pad=8)
+    out_png = CHARTS_DIR / "00_mapek_loop.png"
+    fig.tight_layout()
+    fig.savefig(out_png, dpi=220)
+    plt.close(fig)
+    return "charts/00_mapek_loop.png"
+
+
 def main() -> None:
     CHARTS_DIR.mkdir(parents=True, exist_ok=True)
+    generate_architecture_diagram()
+    generate_mapek_diagram()
     qos_rows = read_csv_dicts(RES_DIR / "qos_throughput.csv")
+    udp_rows = read_csv_dicts(RES_DIR / "qos_udp_jitter.csv")
     auto_rows = read_csv_dicts(RES_DIR / "autoscale_timeseries.csv")
     mttr_rows = read_csv_dicts(RES_DIR / "self_healing_mttr.csv")
     cmp_rows = read_csv_dicts(RES_DIR / "mapek_vs_hpa.csv")
@@ -445,6 +549,8 @@ def main() -> None:
     if c1:
         md.extend([f"![QoS Throughput]({c1})", ""])
     md.extend([format_md_table(qos_rows), ""])
+    if udp_rows:
+        md.extend(["### Đo kiểm Jitter và tỷ lệ mất gói UDP (iperf3 UDP 20 Mbps)", "", format_md_table(udp_rows), ""])
 
     md.extend(["## 2. Co giãn tài nguyên khép kín MAPE-K và chống dao động", ""])
     if c2:
