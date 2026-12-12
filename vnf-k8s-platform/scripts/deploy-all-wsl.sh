@@ -17,14 +17,26 @@ bash "$BASE_DIR/infra/wsl-single-node/02-install-multus.sh"
 echo "[Step 3/7] Building and importing VNF & Resource Manager images..."
 bash "$BASE_DIR/vnfs/build-images.sh"
 
-echo "[Step 4/7] Applying namespaces, ResourceQuota, LimitRange & Multus NADs..."
+echo "[Step 4/7] Applying namespaces, ResourceQuota, LimitRange, NetworkPolicy & Multus NADs..."
 kubectl apply -f "$BASE_DIR/infra/governance/namespace.yaml"
 kubectl apply -f "$BASE_DIR/infra/governance/resource-quota.yaml"
 kubectl apply -f "$BASE_DIR/infra/governance/limit-range.yaml"
+kubectl apply -f "$BASE_DIR/infra/governance/network-policy.yaml"
 kubectl apply -f "$BASE_DIR/infra/multus/net-access.yaml"
 kubectl apply -f "$BASE_DIR/infra/multus/net-mid.yaml"
 kubectl apply -f "$BASE_DIR/infra/multus/net-core.yaml"
 kubectl apply -f "$BASE_DIR/infra/multus/net-core-pool.yaml"
+
+if ! kubectl get secret vnf-lb-tls -n vnf-system >/dev/null 2>&1; then
+    echo "Generating TLS 1.3 X.509 certificate Secret (vnf-lb-tls)..."
+    TLS_TMP_DIR=$(mktemp -d)
+    openssl req -x509 -newkey rsa:2048 -nodes \
+        -keyout "$TLS_TMP_DIR/key.pem" -out "$TLS_TMP_DIR/cert.pem" -days 365 \
+        -subj "/CN=vnf-lb.vnf-system.local/O=VNF-K8S-Platform" >/dev/null 2>&1
+    cat "$TLS_TMP_DIR/cert.pem" "$TLS_TMP_DIR/key.pem" > "$TLS_TMP_DIR/vnf-lb.pem"
+    kubectl create secret generic vnf-lb-tls -n vnf-system --from-file=vnf-lb.pem="$TLS_TMP_DIR/vnf-lb.pem"
+    rm -rf "$TLS_TMP_DIR"
+fi
 
 echo "[Step 5/7] Deploying VNF Chain (Backend, LB, Router, Firewall, Client)..."
 kubectl apply -f "$BASE_DIR/vnfs/vnf-backend/deployment.yaml"
