@@ -5,7 +5,7 @@ Quy định: Mọi tóm tắt phiên làm việc trước phải viết bằng t
 ## 1. Trạng thái tổng quan và môi trường
 
 - **Git và GitHub:** Đã kết nối `origin` tới `https://github.com/VuongTrann101/Thuctap.git` (nhánh `master`, đồng bộ với `origin/master`).
-- **Cloud CI (GitHub Actions):** Workflow `.github/workflows/vnf-cloud-benchmark.yml` đã nâng cấp trọn gói để chạy Benchmarks 01–05, vẽ 6 ảnh PNG 220 DPI + SVG, chạy `scripts/update-thesis-report.py` cập nhật trực tiếp báo cáo Word, và tự commit kết quả về nhánh `master` ngay cả khi tắt máy.
+- **Cloud CI (GitHub Actions):** Workflow `.github/workflows/vnf-cloud-benchmark.yml` đã nâng cấp chạy trọn bộ Benchmarks 01–07 (gồm đối sánh 3 chiều HPA vs Reactive vs Predictive MAPE-K và tự phòng thủ Mini-SOAR), vẽ 6 ảnh PNG 220 DPI + SVG, chạy `scripts/update-thesis-report.py` cập nhật báo cáo Word, và tự commit kết quả về `master` ngay cả khi tắt máy.
 - **WSL2 (Ubuntu):** Hiện đang dừng (Stopped), không cần bật khi chạy qua Cloud CI.
 
 ## 2. Việc đã hoàn thành trong phiên
