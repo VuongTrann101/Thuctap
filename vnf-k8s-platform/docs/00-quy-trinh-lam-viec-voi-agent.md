@@ -51,12 +51,12 @@ flowchart LR
 
 ---
 
-## 4. Biến lỗi lặp lại thành quy tắc (Error-to-Rule)
+## 4. Biến lỗi và kinh nghiệm thành quy tắc (Error-to-Rule)
 
-- **Lỗi xảy ra lần đầu:** Sửa bình thường, chưa cần thêm quy tắc vào `AGENTS.md`.
-- **Lỗi lặp lại từ lần thứ 2:** Yêu cầu Agent tự chẩn đoán nguyên nhân gốc và thêm 1 quy tắc ngắn (1–2 dòng) vào đúng file `AGENTS.md` theo mẫu:
+- **Ghi nhận ngay sau khi xử lý:** Mỗi khi gặp lỗi thực tế hoặc rút ra kinh nghiệm mới, sau khi khắc phục xong cần ghi ngay thành 1 quy tắc ngắn (1–2 dòng hành động cụ thể) vào đúng tầng `AGENTS.md` (gốc, dự án hoặc thư mục con) để tích lũy kiến thức cho các phiên sau.
+- **Mẫu lệnh nhanh khi muốn nhắc Agent ghi nhận (hoặc gõ `/learn`):**
 
-> Bạn vừa lặp lại lỗi [mô tả lỗi] giống lần trước. Hãy kiểm tra nguyên nhân gốc và đề xuất 1 quy tắc ngắn (1–2 dòng) vào đúng file AGENTS.md để không tái diễn nữa.
+> Hãy rút kinh nghiệm từ lỗi/vấn đề vừa xử lý, kiểm tra nguyên nhân gốc và ghi ngay 1 quy tắc ngắn (1–2 dòng) vào đúng tầng AGENTS.md để lần sau không lặp lại.
 
 ---
 
