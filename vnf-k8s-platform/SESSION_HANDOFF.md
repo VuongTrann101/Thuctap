@@ -18,7 +18,7 @@ Quy định: Mọi tóm tắt phiên làm việc trước phải viết bằng t
   - **Tự phục hồi MTTR:** vnf-firewall khôi phục sau 5.01 giây, vnf-lb sau 2.88 giây.
   - **Đối sánh MAPE-K vs Kubernetes HPA (`05-bench-mapek-vs-hpa.sh`):** Trong pha đo HPA mặc định, CPU đạt tối đa 48.8% (dưới ngưỡng 60%) ở 177.24 RPS nên HPA giữ nguyên 1 replica và `vnf-backend` giữ nguyên 1 (đã cô lập hoàn toàn MAPE-K). Trong pha MAPE-K, hệ thống scale 1 → 3 → 4 replica và đạt đỉnh 1,978.79 RPS.
   - **Biểu đồ báo cáo:** Đã tái sinh đủ 4 ảnh PNG 220 DPI và 4 file SVG từ dữ liệu mới nhất tại `vnf-k8s-platform/benchmarks/results/charts/`.
-- **Kiểu chữ và tài liệu:** Đã cấu hình `.vscode/settings.json`, làm sạch ký hiệu toàn bộ `README.md`, `SESSION_HANDOFF.md`, `SUMMARY.md`, và `docs/00`–`03`.
+- **Kiểu chữ và tài liệu:** Đã cấu hình `.vscode/settings.json`, làm sạch ký hiệu toàn bộ `README.md`, `SESSION_HANDOFF.md`, `SUMMARY.md`, `docs/00`–`03`, và bổ sung quy tắc tách commit ngắn gọn kèm ghi nhận kinh nghiệm chung vào `AGENTS.md`.
 
 ## 3. Sự cố đã xử lý
 
