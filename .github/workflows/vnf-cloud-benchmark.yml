@@ -31,9 +31,9 @@ env:
 
 jobs:
   deploy-and-benchmark:
-    name: Deploy k3s + Multus, Run Benchmarks (01-05) & Generate Charts
+    name: Deploy k3s + Multus, Run Benchmarks (01-07) & Generate Charts
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 35
 
     steps:
       - name: Checkout repository
@@ -90,9 +90,13 @@ jobs:
         run: |
           sudo bash vnf-k8s-platform/benchmarks/04-bench-self-healing.sh
 
-      - name: "Benchmark 05: Comparative Evaluation (Custom MAPE-K vs Kubernetes HPA)"
+      - name: "Benchmark 05: Comparative Evaluation (HPA vs Reactive vs Predictive MAPE-K)"
         run: |
           sudo bash vnf-k8s-platform/benchmarks/05-bench-mapek-vs-hpa.sh
+
+      - name: "Benchmark 07: Closed-Loop Security Auto-Mitigation (Mini-SOAR)"
+        run: |
+          sudo bash vnf-k8s-platform/benchmarks/07-bench-security-mitigation.sh
 
       - name: "Benchmark 06: Generate Academic Charts (PNG/SVG) & SUMMARY.md"
         run: |
