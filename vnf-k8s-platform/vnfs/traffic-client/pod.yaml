@@ -16,7 +16,8 @@ spec:
       image: vnf-tools:1.0
       imagePullPolicy: IfNotPresent
       securityContext:
-        privileged: true
+        capabilities:
+          add: ["NET_ADMIN", "NET_RAW"]
       command:
         - /bin/bash
         - -c
