@@ -70,6 +70,12 @@ COLUMN_LABELS = {
     "measured_mbps": "Đo thực tế (Mbps)",
     "jitter_ms": "Jitter (ms)",
     "lost_percent": "Mất gói (%)",
+    "attacker_ip": "IP tấn công",
+    "attack_type": "Kiểu tấn công",
+    "http_before_attack": "HTTP trước chặn",
+    "mitigation_seconds": "Thời gian chặn (s)",
+    "http_after_ban": "HTTP sau chặn",
+    "legit_client_http": "HTTP khách hợp lệ",
 }
 
 
@@ -339,24 +345,44 @@ def generate_comparison_chart(rows: list[dict[str, str]]) -> str | None:
     if not rows:
         return None
     hpa_rows = [r for r in rows if r["controller"] == "k8s_hpa_cpu"]
-    mapek_rows = [r for r in rows if r["controller"] == "custom_mapek_rps"]
-    if not hpa_rows or not mapek_rows:
+    reactive_rows = [r for r in rows if r["controller"] in ("reactive_mapek", "custom_mapek_rps")]
+    pred_rows = [r for r in rows if r["controller"] == "predictive_mapek"]
+    if not hpa_rows or (not reactive_rows and not pred_rows):
         return None
 
-    xs = [float(r["elapsed_sec"]) for r in mapek_rows]
+    ref_rows = pred_rows or reactive_rows
+    xs = [float(r["elapsed_sec"]) for r in ref_rows]
+    hpa_xs = [float(r["elapsed_sec"]) for r in hpa_rows]
     hpa_rep = [float(r["vnf_lb_replicas"]) for r in hpa_rows]
-    mapek_rep = [float(r["vnf_lb_replicas"]) for r in mapek_rows]
     hpa_cpu = [float(r["cpu_utilization_pct"]) for r in hpa_rows]
-    mapek_rps = [float(r["observed_rps"]) for r in mapek_rows]
 
     svg_path = CHARTS_DIR / "04_mapek_vs_hpa.svg"
     png_path = CHARTS_DIR / "04_mapek_vs_hpa.png"
 
     if HAS_MPL:
-        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.5, 4.4), dpi=200)
-        ax1.step(xs, mapek_rep, where="post", color="#10b981", linewidth=2.4, marker="o", label="Custom MAPE-K (Network RPS)")
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.8, 4.5), dpi=200)
+        if reactive_rows:
+            ax1.step(
+                [float(r["elapsed_sec"]) for r in reactive_rows],
+                [float(r["vnf_lb_replicas"]) for r in reactive_rows],
+                where="post",
+                color="#10b981",
+                linewidth=2.3,
+                marker="o",
+                label="Reactive MAPE-K (RPS >= 30)",
+            )
+        if pred_rows:
+            ax1.step(
+                [float(r["elapsed_sec"]) for r in pred_rows],
+                [float(r["vnf_lb_replicas"]) for r in pred_rows],
+                where="post",
+                color="#7c3aed",
+                linewidth=2.5,
+                marker="D",
+                label="Predictive MAPE-K (EWMA + Trend)",
+            )
         ax1.step(
-            [float(r["elapsed_sec"]) for r in hpa_rows],
+            hpa_xs,
             hpa_rep,
             where="post",
             color="#ef4444",
@@ -371,42 +397,62 @@ def generate_comparison_chart(rows: list[dict[str, str]]) -> str | None:
         ax1.set_ylim(0.5, 4.5)
         ax1.set_yticks([1, 2, 3, 4])
         ax1.grid(True, linestyle="--", alpha=0.4)
-        ax1.legend(fontsize=8.5)
+        ax1.legend(fontsize=8.2)
 
-        ax2.plot(xs, mapek_rps, color="#2563eb", marker="o", linewidth=2.0, label="Observed L7 Traffic (RPS)")
+        if pred_rows:
+            ax2.plot(
+                [float(r["elapsed_sec"]) for r in pred_rows],
+                [float(r["observed_rps"]) for r in pred_rows],
+                color="#7c3aed",
+                marker="D",
+                linewidth=2.1,
+                label="Predictive MAPE-K RPS",
+            )
+        if reactive_rows:
+            ax2.plot(
+                [float(r["elapsed_sec"]) for r in reactive_rows],
+                [float(r["observed_rps"]) for r in reactive_rows],
+                color="#2563eb",
+                marker="o",
+                linewidth=2.0,
+                label="Reactive MAPE-K RPS",
+            )
         ax2.plot(
-            [float(r["elapsed_sec"]) for r in hpa_rows],
+            hpa_xs,
             hpa_cpu,
             color="#f59e0b",
             marker="^",
             linestyle="--",
             linewidth=2.0,
-            label="HAProxy CPU Utilization (%)",
+            label="HPA HAProxy CPU (%)",
         )
         ax2.axhline(60.0, color="#ef4444", linestyle=":", linewidth=1.2, label="HPA 60% CPU Trigger")
         ax2.set_title("Telemetry Signal: L7 RPS vs Low CPU% on I/O VNF", fontsize=11, fontweight="bold")
         ax2.set_xlabel("Elapsed Load Time (seconds)")
         ax2.set_ylabel("RPS / CPU Utilization (%)")
         ax2.grid(True, linestyle="--", alpha=0.4)
-        ax2.legend(fontsize=8.5)
+        ax2.legend(fontsize=8.2)
 
-        fig.suptitle("Comparative Evaluation: Custom MAPE-K vs Default Kubernetes HPA", fontsize=12.5, fontweight="bold")
+        fig.suptitle("Comparative Evaluation: Kubernetes HPA vs Reactive vs Predictive MAPE-K", fontsize=12.2, fontweight="bold")
         fig.tight_layout()
         fig.savefig(png_path, dpi=220)
         fig.savefig(svg_path)
         plt.close(fig)
         return "charts/04_mapek_vs_hpa.png"
 
+    svg_series = []
+    if pred_rows:
+        svg_series.append(("Predictive MAPE-K", [float(r["vnf_lb_replicas"]) for r in pred_rows], "#7c3aed"))
+    if reactive_rows:
+        svg_series.append(("Reactive MAPE-K", [float(r["vnf_lb_replicas"]) for r in reactive_rows], "#10b981"))
+    svg_series.append(("Default K8s HPA (CPU >= 60%)", hpa_rep[: len(xs)], "#ef4444"))
     svg_line_chart(
         svg_path,
-        "Comparative Evaluation: Custom MAPE-K vs Default Kubernetes HPA (Replicas)",
+        "Comparative Evaluation: HPA vs Reactive vs Predictive MAPE-K",
         "Elapsed Load Time (seconds)",
         "vnf-lb Replicas",
         xs,
-        [
-            ("Custom MAPE-K (Network RPS)", mapek_rep, "#10b981"),
-            ("Default K8s HPA (CPU >= 60%)", hpa_rep[: len(xs)], "#ef4444"),
-        ],
+        svg_series,
     )
     return "charts/04_mapek_vs_hpa.svg"
 
@@ -530,6 +576,7 @@ def main() -> None:
     auto_rows = read_csv_dicts(RES_DIR / "autoscale_timeseries.csv")
     mttr_rows = read_csv_dicts(RES_DIR / "self_healing_mttr.csv")
     cmp_rows = read_csv_dicts(RES_DIR / "mapek_vs_hpa.csv")
+    sec_rows = read_csv_dicts(RES_DIR / "security_mitigation.csv")
 
     c1 = generate_qos_chart(qos_rows)
     c2 = generate_autoscale_chart(auto_rows)
@@ -563,10 +610,13 @@ def main() -> None:
     md.extend([format_md_table(mttr_rows), ""])
 
     if cmp_rows:
-        md.extend(["## 4. Đối sánh Custom MAPE-K (Network RPS) và Kubernetes HPA (CPU%)", ""])
+        md.extend(["## 4. Đối sánh Kubernetes HPA, Reactive MAPE-K và Predictive MAPE-K", ""])
         if c4:
             md.extend([f"![MAPE-K vs HPA]({c4})", ""])
         md.extend([format_md_table(cmp_rows), ""])
+
+    if sec_rows:
+        md.extend(["## 5. Tự phòng thủ vòng kín chống quét cổng (Mini-SOAR)", "", format_md_table(sec_rows), ""])
 
     summary_path = RES_DIR / "SUMMARY.md"
     summary_path.write_text("\n".join(md), encoding="utf-8")
