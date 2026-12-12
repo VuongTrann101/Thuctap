@@ -1,0 +1,2 @@
+attacker_ip,attack_type,http_before_attack,mitigation_seconds,http_after_ban,legit_client_http,status
+10.10.1.200,port23_scan_burst,200,1.36,000000,200,MITIGATED
