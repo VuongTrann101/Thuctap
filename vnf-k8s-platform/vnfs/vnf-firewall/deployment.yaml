@@ -34,7 +34,8 @@ spec:
             - name: QOS_RATE_MBIT
               value: "0"
           securityContext:
-            privileged: true
+            capabilities:
+              add: ["NET_ADMIN", "NET_RAW"]
           ports:
             - containerPort: 9101
               name: metrics
