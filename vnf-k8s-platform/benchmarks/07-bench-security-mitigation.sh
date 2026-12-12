@@ -27,7 +27,8 @@ cleanup
 kubectl exec -n vnf-system traffic-client -- ip addr add "${ATTACKER_IP}/24" dev net1
 
 echo "[1/4] Verifying ${ATTACKER_IP} can reach HTTP service normally before attack..."
-HTTP_BEFORE=$(kubectl exec -n vnf-system traffic-client -- curl -s -o /dev/null -w "%{http_code}" --interface "${ATTACKER_IP}" --max-time 3 http://10.10.3.20:8080/ || echo "000")
+HTTP_BEFORE=$(kubectl exec -n vnf-system traffic-client -- curl -s -o /dev/null -w "%{http_code}" --interface "${ATTACKER_IP}" --max-time 3 http://10.10.3.20:8080/ 2>/dev/null || true)
+HTTP_BEFORE="${HTTP_BEFORE:-000}"
 echo "HTTP status before attack: $HTTP_BEFORE"
 if [ "$HTTP_BEFORE" != "200" ]; then
     echo "ERROR: Expected HTTP 200 for ${ATTACKER_IP} before attack, got $HTTP_BEFORE"
@@ -59,8 +60,10 @@ if [ "$BANNED" -ne 1 ]; then
 fi
 
 echo "[4/4] Verifying attacker HTTP traffic is blocked while legitimate client (10.10.1.100) stays HTTP 200..."
-HTTP_AFTER=$(kubectl exec -n vnf-system traffic-client -- curl -s -o /dev/null -w "%{http_code}" --interface "${ATTACKER_IP}" --max-time 2 http://10.10.3.20:8080/ || echo "000")
-LEGIT_HTTP=$(kubectl exec -n vnf-system traffic-client -- curl -s -o /dev/null -w "%{http_code}" --interface 10.10.1.100 --max-time 3 http://10.10.3.20:8080/ || echo "000")
+HTTP_AFTER=$(kubectl exec -n vnf-system traffic-client -- curl -s -o /dev/null -w "%{http_code}" --interface "${ATTACKER_IP}" --max-time 2 http://10.10.3.20:8080/ 2>/dev/null || true)
+HTTP_AFTER="${HTTP_AFTER:-000}"
+LEGIT_HTTP=$(kubectl exec -n vnf-system traffic-client -- curl -s -o /dev/null -w "%{http_code}" --interface 10.10.1.100 --max-time 3 http://10.10.3.20:8080/ 2>/dev/null || true)
+LEGIT_HTTP="${LEGIT_HTTP:-000}"
 echo "Attacker HTTP after ban: $HTTP_AFTER | Legitimate client HTTP: $LEGIT_HTTP"
 
 if [ "$HTTP_AFTER" = "200" ] || [ "$LEGIT_HTTP" != "200" ]; then
