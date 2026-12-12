@@ -53,6 +53,12 @@ spec:
               value: "4"
             - name: COOLDOWN_SEC
               value: "25"
+            - name: SCALING_MODE
+              value: "predictive"
+            - name: PREDICT_HORIZON_SEC
+              value: "10"
+            - name: TARGET_RPS_PER_POD
+              value: "250"
           ports:
             - containerPort: 9105
               name: metrics
