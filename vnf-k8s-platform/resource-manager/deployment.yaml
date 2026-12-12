@@ -47,6 +47,10 @@ spec:
               value: "1"
             - name: MAX_REPLICAS
               value: "4"
+            - name: MAX_LB_REPLICAS
+              value: "3"
+            - name: MAX_BACKEND_REPLICAS
+              value: "4"
             - name: SCALE_OUT_STREAK
               value: "2"
             - name: SCALE_IN_STREAK
@@ -57,8 +61,10 @@ spec:
               value: "predictive"
             - name: PREDICT_HORIZON_SEC
               value: "10"
-            - name: TARGET_RPS_PER_POD
-              value: "250"
+            - name: LB_TARGET_RPS_PER_POD
+              value: "400"
+            - name: BACKEND_TARGET_RPS_PER_POD
+              value: "200"
           ports:
             - containerPort: 9105
               name: metrics
