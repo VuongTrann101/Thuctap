@@ -31,10 +31,23 @@ flowchart TD
 
 ## 3. Quy Trình Làm Việc Chuẩn Cho Mọi Thay Đổi Sau Này
 
-1. **Sửa đổi đúng nơi:** Mọi thay đổi thực hiện trên thư mục Windows `G:\My Drive\Thực tập\Thuctap\vnf-k8s-platform\`.
+1. **Sửa đổi đúng nơi:** Mọi thay đổi thực hiện trên thư mục Windows `G:\My Drive\Thuctap\vnf-k8s-platform\`.
 2. **Đồng bộ & triển khai:** Chạy `scripts/sync-to-wsl.ps1` → build/apply trên WSL2 (theo skill `deploy-and-verify`).
 3. **Pass kiểm thử mới là xong (Definition of Done):** Bắt buộc chạy lại kịch bản `benchmarks/01`–`04` liên quan, kiểm tra pass hết, chép CSV mới về `benchmarks/results/`.
 4. **Cập nhật kiến thức:** Nếu có thay đổi về kiến trúc/IP/ngưỡng/lệnh chạy, cập nhật `docs/` để luôn khớp 100% với hệ thống thật.
+5. **Bàn giao phiên làm việc (`SESSION_HANDOFF.md`):** Đầu phiên đọc `AGENTS.md` + `vnf-k8s-platform/SESSION_HANDOFF.md` → Lập kế hoạch → Sửa trên Windows → Triển khai/Kiểm chứng (WSL2 hoặc GitHub Actions Cloud CI) → Cuối phiên cập nhật lại `SESSION_HANDOFF.md` bằng **tiếng Việt**, **đầy đủ – ngắn gọn – súc tích** rồi `git commit` & `git push`.
+
+### Workflow Làm Việc Theo Kế Hoạch & Tự Chạy Khi Tắt Máy
+
+```mermaid
+flowchart LR
+    A["Đầu phiên: Đọc AGENTS.md + SESSION_HANDOFF.md"] --> B["Lập kế hoạch & Sửa mã nguồn (Windows)"]
+    B --> C{"Kiểm chứng"}
+    C -->|Tại máy| D["sync-to-wsl.ps1 → k3s WSL2 → benchmarks/01-04"]
+    C -->|Tắt máy / Cloud| E["git push origin master → GitHub Actions CI"]
+    D --> F["Cập nhật SESSION_HANDOFF.md (Tiếng Việt) → git push"]
+    E --> F
+```
 
 ---
 

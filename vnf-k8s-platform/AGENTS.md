@@ -10,6 +10,7 @@ Dự án đồ án tốt nghiệp **Nền tảng ảo hóa & quản lý tài ngu
 1. **Nguồn chân lý là Windows (`G:\My Drive\...\vnf-k8s-platform`):** Mọi chỉnh sửa thực hiện trên Windows, sau đó chạy `scripts/sync-to-wsl.ps1` để đồng bộ sang `/home/tranvuong101/vnf-k8s-platform` (tự chuyển LF và `chmod +x`).
 2. **Pass kiểm thử mới là xong:** Sau khi sửa `infra/`, `vnfs/`, `monitoring/` hoặc `resource-manager/`, bắt buộc chạy lại kịch bản liên quan trong `benchmarks/01`–`04`, pass toàn bộ và chép CSV mới nhất về `benchmarks/results/`.
 3. **Đồng bộ tài liệu học:** Nếu thay đổi kiến trúc, IP, ngưỡng scale hoặc lệnh chạy, phải cập nhật tương ứng trong `docs/`.
+4. **Bàn giao phiên làm việc (`SESSION_HANDOFF.md`):** Cuối mỗi phiên (hoặc sau mỗi mốc công việc), bắt buộc cập nhật `vnf-k8s-platform/SESSION_HANDOFF.md` bằng **tiếng Việt**, **đầy đủ – ngắn gọn – súc tích** (việc đã xong + commit/kết quả, lỗi/tồn đọng, bước tiếp theo, trạng thái Git/CI/WSL2). Đầu phiên mới phải đọc ngay file này.
 
 ## 3. Quy tắc rút từ lỗi thực tế (Chỉ thêm khi lỗi thật sự lặp lại)
 - **Đường dẫn WSL2:** WSL2 không truy cập trực tiếp ổ `G:`, luôn chạy lệnh với `wsl -d Ubuntu --cd ~ ...`.

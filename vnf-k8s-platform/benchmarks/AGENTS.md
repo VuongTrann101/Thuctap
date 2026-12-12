@@ -9,4 +9,4 @@ Chỉ đọc file này khi chạy, sửa hoặc bổ sung kịch bản đo đạ
    - `02-bench-qos-throughput.sh`: `50 Mbps` đo thực tế ~45–50 Mbps, `10 Mbps` ~9–10 Mbps, và **phải gỡ `tc qdisc`** trả lại không giới hạn sau khi đo xong.
    - `03-bench-autoscale.sh`: Có scale-out (`>1` replica) khi bắn tải và tự động scale-in về `1` khi ngắt tải.
    - `04-bench-self-healing.sh`: Cả `vnf-firewall` và `vnf-lb` đều ghi nhận `RECOVERED` với HTTP 200 khôi phục.
-3. **Lưu số liệu về Windows:** Sau khi chạy xong trên WSL2, luôn chép `~/vnf-k8s-platform/benchmarks/results/*.csv` về `G:\My Drive\Thực tập\Thuctap\vnf-k8s-platform\benchmarks\results\`.
+3. **Lưu số liệu về Windows:** Sau khi chạy xong trên WSL2, luôn chép `~/vnf-k8s-platform/benchmarks/results/*` về `G:\My Drive\Thuctap\vnf-k8s-platform\benchmarks\results\`.

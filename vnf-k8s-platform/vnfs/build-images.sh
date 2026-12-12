@@ -28,8 +28,17 @@ build_and_import "vnf-router:1.0" "$BASE_DIR/vnfs/vnf-router"
 build_and_import "vnf-lb:1.0" "$BASE_DIR/vnfs/vnf-lb"
 build_and_import "vnf-resource-manager:1.0" "$BASE_DIR/resource-manager"
 
-echo "[3/4] Stopping docker.service & docker.socket to conserve WSL2 RAM..."
+echo "[3/4] Stopping docker.service & docker.socket to conserve RAM and restoring bridge FORWARD rules..."
 systemctl stop docker.service docker.socket || true
+iptables -P FORWARD ACCEPT || true
+for iface in "br-+" "cni0"; do
+    iptables -C FORWARD -i "$iface" -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -i "$iface" -j ACCEPT
+    iptables -C FORWARD -o "$iface" -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -o "$iface" -j ACCEPT
+    if iptables -L DOCKER-USER -n >/dev/null 2>&1; then
+        iptables -C DOCKER-USER -i "$iface" -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER 1 -i "$iface" -j ACCEPT
+        iptables -C DOCKER-USER -o "$iface" -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER 1 -o "$iface" -j ACCEPT
+    fi
+done
 
 echo "[4/4] Verifying imported images in k3s containerd..."
 k3s ctr images ls | grep -E "vnf-(tools|firewall|router|lb|resource-manager)"

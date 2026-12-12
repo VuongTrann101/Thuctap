@@ -13,10 +13,10 @@ description: >-
 ## Các bước thực hiện
 
 1. **Chỉnh sửa trên nguồn chân lý (Windows):**
-   Chỉ sửa file trong `g:\My Drive\Thực tập\Thuctap\vnf-k8s-platform\`.
+   Chỉ sửa file trong `g:\My Drive\Thuctap\vnf-k8s-platform\`.
 2. **Đồng bộ sang WSL2 (tự chuyển LF và `+x`):**
    ```powershell
-   powershell -ExecutionPolicy Bypass -File "g:\My Drive\Thực tập\Thuctap\vnf-k8s-platform\scripts\sync-to-wsl.ps1"
+   powershell -ExecutionPolicy Bypass -File "g:\My Drive\Thuctap\vnf-k8s-platform\scripts\sync-to-wsl.ps1"
    ```
 3. **Giữ WSL2 thức & áp dụng thay đổi (luôn kèm `--cd ~`):**
    - Nếu sửa `Dockerfile` hoặc code Python/entrypoint: chạy `vnfs/build-images.sh` (đảm bảo `docker.service` dừng sau khi import).
@@ -27,5 +27,5 @@ description: >-
    - Sửa `resource-manager/` hoặc `monitoring/`: chạy `benchmarks/03-bench-autoscale.sh`.
    - Sửa cơ chế phục hồi/Deployment: chạy `benchmarks/04-bench-self-healing.sh`.
 5. **Chép kết quả CSV mới nhất về Windows:**
-   Chép `\\wsl.localhost\Ubuntu\home\tranvuong101\vnf-k8s-platform\benchmarks\results\*.csv` về `g:\My Drive\Thực tập\Thuctap\vnf-k8s-platform\benchmarks\results\`.
+   Chép `\\wsl.localhost\Ubuntu\home\tranvuong101\vnf-k8s-platform\benchmarks\results\*` về `g:\My Drive\Thuctap\vnf-k8s-platform\benchmarks\results\`.
 6. **Cập nhật tài liệu:** Nếu thay đổi ảnh hưởng kiến trúc, IP, ngưỡng hoặc lệnh chạy, cập nhật `vnf-k8s-platform/docs/`.

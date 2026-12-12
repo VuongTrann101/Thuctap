@@ -48,6 +48,13 @@ echo "Waiting for all pods in vnf-system and monitoring to become Ready..."
 kubectl wait --for=condition=Ready pod --all -n vnf-system --timeout=240s
 kubectl wait --for=condition=Ready pod --all -n monitoring --timeout=240s
 
+# Ensure host FORWARD chain permits Multus Data Plane bridges (br-*) and Flannel (cni0)
+iptables -P FORWARD ACCEPT || true
+for iface in "br-+" "cni0"; do
+    iptables -C FORWARD -i "$iface" -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -i "$iface" -j ACCEPT
+    iptables -C FORWARD -o "$iface" -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -o "$iface" -j ACCEPT
+done
+
 echo "============================================================"
 echo " DEPLOYMENT COMPLETE!"
 echo "============================================================"
