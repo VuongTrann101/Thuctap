@@ -59,7 +59,8 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" || true
-          sudo apt-get install -y -qq python3-matplotlib jq curl iproute2 iptables
+          sudo apt-get install -y -qq python3-matplotlib python3-docx openssl jq curl iproute2 iptables || \
+            sudo apt-get install -y -qq python3-matplotlib openssl jq curl iproute2 iptables
           for mod in overlay br_netfilter ip_tables iptable_filter iptable_nat sch_htb sch_tbf sch_netem; do
             sudo modprobe "$mod" || echo "Note: $mod built-in or unavailable"
           done
@@ -109,11 +110,20 @@ jobs:
         run: |
           sudo bash vnf-k8s-platform/scripts/live-demo.sh --check
 
+      - name: Update Thesis Word Report (.docx) with Fresh Cloud Results & Charts
+        run: |
+          set -euo pipefail
+          PY_BIN="/usr/bin/python3"
+          if ! "$PY_BIN" -c "import docx" 2>/dev/null; then
+            "$PY_BIN" -m pip install --break-system-packages -q python-docx || pip3 install --break-system-packages -q python-docx
+          fi
+          "$PY_BIN" vnf-k8s-platform/scripts/update-thesis-report.py
+
       - name: Publish Markdown report to GitHub Job Summary
         run: |
           cat vnf-k8s-platform/benchmarks/results/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload CSV results and PNG/SVG charts as workflow artifact
+      - name: Upload CSV results, charts, and Word report as workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: vnf-benchmark-results-and-charts
@@ -121,19 +131,20 @@ jobs:
             vnf-k8s-platform/benchmarks/results/*.csv
             vnf-k8s-platform/benchmarks/results/SUMMARY.md
             vnf-k8s-platform/benchmarks/results/charts/*
+            Bao_cao_Do_an_Tot_nghiep_VNF_K8s.docx
           retention-days: 30
 
-      - name: Commit & push updated CSVs, SUMMARY.md, and charts back to Git
+      - name: Commit & push updated CSVs, SUMMARY.md, charts, and Word report back to Git
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.commit_results != false }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add vnf-k8s-platform/benchmarks/results/
+          git add vnf-k8s-platform/benchmarks/results/ Bao_cao_Do_an_Tot_nghiep_VNF_K8s.docx
           if git diff --cached --quiet; then
-            echo "No changes in benchmark results or charts to commit."
+            echo "No changes in benchmark results, charts, or report to commit."
           else
-            git commit -m "chore(benchmarks): update cloud k3s CSV results and academic charts [skip ci]"
+            git commit -m "chore(benchmarks): update cloud k3s results, charts, and docx report [skip ci]"
             git pull --rebase --autostash -X theirs origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
             echo "Pushed updated benchmark results and charts to ${GITHUB_REF_NAME}."
