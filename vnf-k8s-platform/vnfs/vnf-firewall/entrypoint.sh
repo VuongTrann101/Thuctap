@@ -12,12 +12,15 @@ done
 ip link show net1 >/dev/null
 ip link show net2 >/dev/null
 
-echo "[vnf-firewall] Enabling L3 IP forwarding and disabling rp_filter..."
-sysctl -w net.ipv4.ip_forward=1 >/dev/null
-sysctl -w net.ipv4.conf.all.rp_filter=0 >/dev/null
-sysctl -w net.ipv4.conf.default.rp_filter=0 >/dev/null
-sysctl -w net.ipv4.conf.net1.rp_filter=0 >/dev/null
-sysctl -w net.ipv4.conf.net2.rp_filter=0 >/dev/null
+echo "[vnf-firewall] Verifying L3 IP forwarding and rp_filter (configured via CNI tuning)..."
+sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
+sysctl -w net.ipv4.conf.all.rp_filter=0 >/dev/null 2>&1 || true
+sysctl -w net.ipv4.conf.default.rp_filter=0 >/dev/null 2>&1 || true
+sysctl -w net.ipv4.conf.net1.rp_filter=0 >/dev/null 2>&1 || true
+sysctl -w net.ipv4.conf.net2.rp_filter=0 >/dev/null 2>&1 || true
+IP_FWD=$(cat /proc/sys/net/ipv4/ip_forward 2>/dev/null || echo "0")
+echo "[vnf-firewall] Kernel ip_forward=${IP_FWD}"
+[ "$IP_FWD" = "1" ]
 
 echo "[vnf-firewall] Adding route to Core subnet (10.10.3.0/24 via vnf-router 10.10.2.20)..."
 ip route replace 10.10.3.0/24 via 10.10.2.20 dev net2
