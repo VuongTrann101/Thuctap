@@ -5,10 +5,12 @@ Monitors Prometheus network telemetry (HTTP/HTTPS RPS + Firewall Data Plane bps)
 and scales vnf-lb & vnf-backend via the Kubernetes Scale API while preventing flapping.
 """
 
+from collections import deque
 import csv
 import datetime
 import http.server
 import json
+import math
 import os
 import signal
 import ssl
@@ -32,6 +34,9 @@ MAX_REPLICAS = int(os.environ.get("MAX_REPLICAS", "4"))
 SCALE_OUT_STREAK = int(os.environ.get("SCALE_OUT_STREAK", "2"))
 SCALE_IN_STREAK = int(os.environ.get("SCALE_IN_STREAK", "4"))
 COOLDOWN_SEC = int(os.environ.get("COOLDOWN_SEC", "25"))
+SCALING_MODE = os.environ.get("SCALING_MODE", "predictive").strip().lower()
+PREDICT_HORIZON_SEC = float(os.environ.get("PREDICT_HORIZON_SEC", "10.0"))
+TARGET_RPS_PER_POD = float(os.environ.get("TARGET_RPS_PER_POD", "250.0"))
 CSV_LOG = os.environ.get("CSV_LOG_PATH", "/tmp/rm-decisions.csv")
 METRICS_PORT = int(os.environ.get("METRICS_PORT", "9105"))
 
@@ -41,6 +46,7 @@ K8S_API = "https://kubernetes.default.svc"
 
 STATE = {
     "observed_rps": 0.0,
+    "predicted_rps": 0.0,
     "firewall_bps": 0.0,
     "target_replicas": MIN_REPLICAS,
     "scale_out_total": 0,
@@ -108,6 +114,9 @@ class MetricsHandler(http.server.BaseHTTPRequestHandler):
             "# HELP vnf_rm_observed_rps Observed HTTP/HTTPS request rate from Prometheus\n"
             "# TYPE vnf_rm_observed_rps gauge\n"
             f"vnf_rm_observed_rps {STATE['observed_rps']:.2f}\n"
+            "# HELP vnf_rm_predicted_rps Predicted short-term HTTP/HTTPS request rate (EWMA + trend)\n"
+            "# TYPE vnf_rm_predicted_rps gauge\n"
+            f"vnf_rm_predicted_rps {STATE['predicted_rps']:.2f}\n"
             "# HELP vnf_rm_firewall_bps Observed Firewall Data Plane throughput in bps\n"
             "# TYPE vnf_rm_firewall_bps gauge\n"
             f"vnf_rm_firewall_bps {STATE['firewall_bps']:.2f}\n"
@@ -135,17 +144,19 @@ def mapek_loop() -> None:
     high_streak = 0
     low_streak = 0
     last_scale_ts = 0.0
+    ewma_rps = 0.0
+    history: deque[tuple[float, float]] = deque(maxlen=4)
 
     with open(CSV_LOG, "w", newline="", encoding="utf-8") as f:
         csv.writer(f).writerow(
-            ["timestamp", "observed_rps", "firewall_bps", "current_replicas", "desired_replicas", "action"]
+            ["timestamp", "observed_rps", "predicted_rps", "firewall_bps", "current_replicas", "desired_replicas", "action"]
         )
 
     print(
-        f"[START] VNF Resource Manager watching {TARGETS} | "
+        f"[START] VNF Resource Manager ({SCALING_MODE}) watching {TARGETS} | "
         f"scale_out>={SCALE_OUT_RPS} rps or fw_bps>={SCALE_OUT_BPS:.0f} (streak {SCALE_OUT_STREAK}), "
         f"scale_in<={SCALE_IN_RPS} rps and fw_bps<={SCALE_IN_BPS:.0f} (streak {SCALE_IN_STREAK}), "
-        f"cooldown={COOLDOWN_SEC}s"
+        f"cooldown={COOLDOWN_SEC}s, target_rps_per_pod={TARGET_RPS_PER_POD}"
     )
 
     while True:
@@ -154,17 +165,28 @@ def mapek_loop() -> None:
         fw_bps = query_prometheus("sum(vnf_firewall_rx_bps)")
         current = get_replicas(TARGETS[0].strip())
 
+        now = time.time()
+        ewma_rps = rps if not history else (0.5 * rps + 0.5 * ewma_rps)
+        slope = 0.0
+        if history:
+            prev_t, prev_rps = history[-1]
+            dt = max(now - prev_t, 1.0)
+            slope = max(0.0, (rps - prev_rps) / dt)
+        history.append((now, rps))
+        predicted_rps = min(max(rps * 2.5, SCALE_OUT_RPS), ewma_rps + slope * PREDICT_HORIZON_SEC) if rps > 0 else 0.0
+
         STATE["observed_rps"] = rps
+        STATE["predicted_rps"] = predicted_rps
         STATE["firewall_bps"] = fw_bps
         STATE["target_replicas"] = current
 
         # 2. Analyze
-        now = time.time()
         in_cooldown = (now - last_scale_ts) < COOLDOWN_SEC
         desired = current
         action = "HOLD"
+        effective_rps = max(rps, predicted_rps) if SCALING_MODE == "predictive" else rps
 
-        if rps >= SCALE_OUT_RPS or fw_bps >= SCALE_OUT_BPS:
+        if effective_rps >= SCALE_OUT_RPS or fw_bps >= SCALE_OUT_BPS:
             high_streak += 1
             low_streak = 0
         elif rps <= SCALE_IN_RPS and fw_bps <= SCALE_IN_BPS:
@@ -175,9 +197,14 @@ def mapek_loop() -> None:
             low_streak = 0
 
         if not in_cooldown:
-            if high_streak >= SCALE_OUT_STREAK and current < MAX_REPLICAS:
-                step = 2 if rps >= (SCALE_OUT_RPS * 3) and (current + 2) <= MAX_REPLICAS else 1
-                desired = min(MAX_REPLICAS, current + step)
+            fast_trigger = SCALING_MODE == "predictive" and predicted_rps >= (SCALE_OUT_RPS * 2.0) and high_streak >= 1
+            if (high_streak >= SCALE_OUT_STREAK or fast_trigger) and current < MAX_REPLICAS:
+                if SCALING_MODE == "predictive":
+                    cap_needed = max(current + 1, math.ceil(effective_rps / max(1.0, TARGET_RPS_PER_POD)))
+                    desired = min(MAX_REPLICAS, cap_needed)
+                else:
+                    step = 2 if rps >= (SCALE_OUT_RPS * 3) and (current + 2) <= MAX_REPLICAS else 1
+                    desired = min(MAX_REPLICAS, current + step)
                 action = "SCALE_OUT"
             elif low_streak >= SCALE_IN_STREAK and current > MIN_REPLICAS:
                 desired = max(MIN_REPLICAS, current - 1)
@@ -201,11 +228,11 @@ def mapek_loop() -> None:
 
         ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         print(
-            f"[{ts}] rps={rps:.2f} fw_bps={fw_bps:.0f} current={current} desired={desired} "
-            f"action={action} (hi={high_streak}, lo={low_streak}, cooldown={in_cooldown})"
+            f"[{ts}] mode={SCALING_MODE} rps={rps:.2f} pred={predicted_rps:.2f} fw_bps={fw_bps:.0f} "
+            f"current={current} desired={desired} action={action} (hi={high_streak}, lo={low_streak}, cooldown={in_cooldown})"
         )
         with open(CSV_LOG, "a", newline="", encoding="utf-8") as f:
-            csv.writer(f).writerow([ts, f"{rps:.2f}", f"{fw_bps:.0f}", current, desired, action])
+            csv.writer(f).writerow([ts, f"{rps:.2f}", f"{predicted_rps:.2f}", f"{fw_bps:.0f}", current, desired, action])
 
         time.sleep(POLL_INTERVAL)
 
