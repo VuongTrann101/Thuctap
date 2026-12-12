@@ -13,6 +13,7 @@ echo "============================================================"
 
 cleanup() {
     kubectl delete hpa vnf-lb-cpu-hpa -n vnf-system --ignore-not-found >/dev/null 2>&1 || true
+    kubectl set env deployment/vnf-resource-manager -n vnf-system SCALING_MODE=predictive >/dev/null 2>&1 || true
     kubectl scale deployment vnf-resource-manager -n vnf-system --replicas=1 >/dev/null 2>&1 || true
     kubectl wait --for=condition=Available deployment/vnf-resource-manager -n vnf-system --timeout=120s >/dev/null 2>&1 || true
 }
@@ -104,30 +105,58 @@ kubectl delete hpa vnf-lb-cpu-hpa -n vnf-system --ignore-not-found >/dev/null
 echo "Cooling down 25s so Prometheus 20s rate window resets to baseline..."
 sleep 25
 
-echo "[Phase B] Benchmarking Custom MAPE-K Resource Manager (Network RPS >= 30)..."
+echo "[Phase B] Benchmarking Reactive MAPE-K Resource Manager (Network RPS >= 30)..."
+kubectl set env deployment/vnf-resource-manager -n vnf-system SCALING_MODE=reactive >/dev/null
 kubectl scale deployment vnf-lb vnf-backend -n vnf-system --replicas=1
 kubectl wait --for=condition=Available deployment/vnf-lb deployment/vnf-backend -n vnf-system --timeout=120s >/dev/null
 kubectl scale deployment vnf-resource-manager -n vnf-system --replicas=1
-kubectl wait --for=condition=Available deployment/vnf-resource-manager -n vnf-system --timeout=120s >/dev/null
+kubectl rollout status deployment/vnf-resource-manager -n vnf-system --timeout=120s >/dev/null
 sleep 10
 
-kubectl exec -n vnf-system traffic-client -- bash -c 'nohup bash -c "end=\$((SECONDS+35)); while [ \$SECONDS -lt \$end ]; do ab -n 400 -c 8 http://10.10.3.20:8080/ >/dev/null 2>&1; done" >/tmp/load_mapek.log 2>&1 &'
+kubectl exec -n vnf-system traffic-client -- bash -c 'nohup bash -c "end=\$((SECONDS+35)); while [ \$SECONDS -lt \$end ]; do ab -n 400 -c 8 http://10.10.3.20:8080/ >/dev/null 2>&1; done" >/tmp/load_reactive.log 2>&1 &'
 
-MAX_MAPEK_LB=1
+MAX_REACTIVE_LB=1
 for step in $(seq 0 5 35); do
-    sample_comparison "custom_mapek_rps" "$step"
+    sample_comparison "reactive_mapek" "$step"
     CUR_LB=$(kubectl get deploy vnf-lb -n vnf-system -o jsonpath='{.spec.replicas}')
-    if [ "${CUR_LB:-1}" -gt "$MAX_MAPEK_LB" ]; then
-        MAX_MAPEK_LB="$CUR_LB"
+    if [ "${CUR_LB:-1}" -gt "$MAX_REACTIVE_LB" ]; then
+        MAX_REACTIVE_LB="$CUR_LB"
     fi
     sleep 5
 done
 
-if [ "$MAX_MAPEK_LB" -le 1 ]; then
-    echo "ERROR: Custom MAPE-K controller did not scale out vnf-lb under load!"
+if [ "$MAX_REACTIVE_LB" -le 1 ]; then
+    echo "ERROR: Reactive MAPE-K controller did not scale out vnf-lb under load!"
+    exit 1
+fi
+
+echo "Cooling down 25s before Phase C (Predictive MAPE-K)..."
+sleep 25
+
+echo "[Phase C] Benchmarking Predictive MAPE-K Resource Manager (EWMA + Trend)..."
+kubectl set env deployment/vnf-resource-manager -n vnf-system SCALING_MODE=predictive >/dev/null
+kubectl scale deployment vnf-lb vnf-backend -n vnf-system --replicas=1
+kubectl wait --for=condition=Available deployment/vnf-lb deployment/vnf-backend -n vnf-system --timeout=120s >/dev/null
+kubectl rollout status deployment/vnf-resource-manager -n vnf-system --timeout=120s >/dev/null
+sleep 10
+
+kubectl exec -n vnf-system traffic-client -- bash -c 'nohup bash -c "end=\$((SECONDS+35)); while [ \$SECONDS -lt \$end ]; do ab -n 400 -c 8 http://10.10.3.20:8080/ >/dev/null 2>&1; done" >/tmp/load_predictive.log 2>&1 &'
+
+MAX_PRED_LB=1
+for step in $(seq 0 5 35); do
+    sample_comparison "predictive_mapek" "$step"
+    CUR_LB=$(kubectl get deploy vnf-lb -n vnf-system -o jsonpath='{.spec.replicas}')
+    if [ "${CUR_LB:-1}" -gt "$MAX_PRED_LB" ]; then
+        MAX_PRED_LB="$CUR_LB"
+    fi
+    sleep 5
+done
+
+if [ "$MAX_PRED_LB" -le 1 ]; then
+    echo "ERROR: Predictive MAPE-K controller did not scale out vnf-lb under load!"
     exit 1
 fi
 
 echo ""
-echo "MAPE-K vs HPA comparative benchmark saved to $OUT_CSV:"
+echo "3-way Comparative Benchmark saved to $OUT_CSV:"
 cat "$OUT_CSV"
