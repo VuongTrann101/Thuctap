@@ -76,8 +76,9 @@ fi
 
 echo ""
 echo "[6/7] Testing vnf-firewall ICMP flood rate-limit (50/sec, burst 100)..."
+kubectl exec -n vnf-system "$FW_POD" -- iptables -S FORWARD | grep -i icmp || true
 ICMP_BEFORE=$(kubectl exec -n vnf-system "$FW_POD" -- wget -qO- http://127.0.0.1:9101/metrics | awk '/^vnf_firewall_packets_dropped_total/{print $2}')
-kubectl exec -n vnf-system traffic-client -- ping -c 180 -i 0.003 -W 1 10.10.3.100 >/dev/null 2>&1 || true
+kubectl exec -n vnf-system traffic-client -- sh -c 'ping -f -c 350 -W 1 10.10.3.100 >/dev/null 2>&1 || (for i in 1 2 3 4 5 6 7 8; do ping -c 45 -i 0.01 -W 1 10.10.3.100 >/dev/null 2>&1 & done; wait)'
 sleep 1.5
 ICMP_AFTER=$(kubectl exec -n vnf-system "$FW_POD" -- wget -qO- http://127.0.0.1:9101/metrics | awk '/^vnf_firewall_packets_dropped_total/{print $2}')
 echo "ICMP flood dropped_total: $ICMP_BEFORE -> $ICMP_AFTER"
