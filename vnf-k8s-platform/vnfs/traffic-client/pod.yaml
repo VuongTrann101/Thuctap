@@ -1,0 +1,34 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: traffic-client
+  namespace: vnf-system
+  labels:
+    app: traffic-client
+    vnf-role: traffic-generator
+  annotations:
+    k8s.v1.cni.cncf.io/networks: '[
+      {"name": "net-access", "ips": ["10.10.1.100/24"]}
+    ]'
+spec:
+  containers:
+    - name: client
+      image: vnf-tools:1.0
+      imagePullPolicy: IfNotPresent
+      securityContext:
+        privileged: true
+      command:
+        - /bin/bash
+        - -c
+        - |
+          for i in $(seq 1 30); do ip link show net1 >/dev/null 2>&1 && break; sleep 1; done
+          ip route replace 10.10.2.0/24 via 10.10.1.10 dev net1
+          ip route replace 10.10.3.0/24 via 10.10.1.10 dev net1
+          exec sleep infinity
+      resources:
+        requests:
+          cpu: "50m"
+          memory: "64Mi"
+        limits:
+          cpu: "500m"
+          memory: "192Mi"

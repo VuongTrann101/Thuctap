@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vnf-resource-manager
+  namespace: vnf-system
+  labels:
+    app: vnf-resource-manager
+    vnf-role: mano-controller
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vnf-resource-manager
+  template:
+    metadata:
+      labels:
+        app: vnf-resource-manager
+        vnf-role: mano-controller
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9105"
+    spec:
+      serviceAccountName: vnf-resource-manager
+      containers:
+        - name: controller
+          image: vnf-resource-manager:1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: PROMETHEUS_URL
+              value: "http://prometheus-svc.monitoring.svc.cluster.local:9090"
+            - name: TARGET_NAMESPACE
+              value: "vnf-system"
+            - name: SCALE_TARGETS
+              value: "vnf-lb,vnf-backend"
+            - name: POLL_INTERVAL_SEC
+              value: "5"
+            - name: SCALE_OUT_RPS
+              value: "30"
+            - name: SCALE_IN_RPS
+              value: "10"
+            - name: MIN_REPLICAS
+              value: "1"
+            - name: MAX_REPLICAS
+              value: "4"
+            - name: SCALE_OUT_STREAK
+              value: "2"
+            - name: SCALE_IN_STREAK
+              value: "4"
+            - name: COOLDOWN_SEC
+              value: "25"
+          ports:
+            - containerPort: 9105
+              name: metrics
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: 9105
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: "30m"
+              memory: "48Mi"
+            limits:
+              cpu: "150m"
+              memory: "96Mi"

@@ -1,0 +1,146 @@
+name: VNF-K8s Cloud Deploy & Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_results:
+        description: "Auto-commit updated CSV benchmark results back to repository"
+        required: false
+        default: true
+        type: boolean
+  push:
+    branches:
+      - master
+      - main
+    paths:
+      - "vnf-k8s-platform/**"
+      - ".github/workflows/vnf-cloud-benchmark.yml"
+      - "!vnf-k8s-platform/benchmarks/results/**"
+      - "!vnf-k8s-platform/docs/**"
+      - "!**/*.md"
+
+concurrency:
+  group: vnf-cloud-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  deploy-and-benchmark:
+    name: Deploy k3s + Multus & Run Benchmarks (01-04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Prepare Ubuntu Cloud kernel modules & NFV prerequisites
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" jq curl iproute2 iptables || true
+          for mod in overlay br_netfilter ip_tables iptable_filter iptable_nat sch_htb sch_tbf sch_netem; do
+            sudo modprobe "$mod" || echo "Note: $mod built-in or unavailable"
+          done
+          id -u tranvuong101 >/dev/null 2>&1 || sudo useradd -m -s /bin/bash tranvuong101
+          find vnf-k8s-platform -name "*.sh" -exec chmod +x {} +
+
+      - name: Deploy k3s, Multus CNI, VNF SFC Chain, Prometheus/Grafana & MAPE-K
+        run: |
+          set -euo pipefail
+          sudo bash vnf-k8s-platform/scripts/deploy-all-wsl.sh
+          echo "Waiting 15s for CoreDNS, HAProxy VIP resolvers, and initial Prometheus scrape..."
+          sleep 15
+
+      - name: "Benchmark 01: Verify SFC, Firewall Stateful Policy & TLS 1.3"
+        run: |
+          sudo bash vnf-k8s-platform/benchmarks/01-verify-sfc.sh
+
+      - name: "Benchmark 02: QoS Traffic Shaping (tc tbf) Throughput"
+        run: |
+          sudo bash vnf-k8s-platform/benchmarks/02-bench-qos-throughput.sh
+
+      - name: "Benchmark 03: MAPE-K Closed-Loop Auto-Scaling"
+        run: |
+          sudo bash vnf-k8s-platform/benchmarks/03-bench-autoscale.sh
+
+      - name: "Benchmark 04: Fault Injection & Self-Healing MTTR"
+        run: |
+          sudo bash vnf-k8s-platform/benchmarks/04-bench-self-healing.sh
+
+      - name: Publish Markdown report to GitHub Job Summary
+        run: |
+          sudo chown -R "$USER:$USER" vnf-k8s-platform/benchmarks/results
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import csv
+          import pathlib
+
+          res_dir = pathlib.Path("vnf-k8s-platform/benchmarks/results")
+          print("## VNF-K8s-Platform Cloud Benchmark Results (`ubuntu-24.04` + `k3s` + `Multus CNI`)\n")
+
+          def render_csv(title: str, filename: str, max_rows: int = 40) -> None:
+              path = res_dir / filename
+              print(f"### {title} (`{filename}`)\n")
+              if not path.exists():
+                  print("_File not generated._\n")
+                  return
+              with path.open("r", encoding="utf-8") as f:
+                  rows = list(csv.reader(f))
+              if not rows:
+                  print("_Empty CSV._\n")
+                  return
+              header = rows[0]
+              body = rows[1:]
+              if len(body) > max_rows:
+                  body = body[-max_rows:]
+              print("| " + " | ".join(header) + " |")
+              print("| " + " | ".join(["---"] * len(header)) + " |")
+              for r in body:
+                  print("| " + " | ".join(r) + " |")
+              print()
+
+          render_csv("1. QoS Traffic Shaping Throughput (`tc tbf`)", "qos_throughput.csv")
+          render_csv("2. MAPE-K Closed-Loop Auto-Scaling Timeseries", "autoscale_timeseries.csv")
+          render_csv("3. Self-Healing Mean Time To Recovery (MTTR)", "self_healing_mttr.csv")
+          render_csv("4. Recent Resource Manager MAPE-K Decisions", "rm_decisions.csv", max_rows=20)
+          PY
+
+      - name: Upload CSV results as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vnf-benchmark-csv-results
+          path: vnf-k8s-platform/benchmarks/results/*.csv
+          retention-days: 30
+
+      - name: Commit & push updated CSV benchmark results back to Git
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.commit_results != false }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vnf-k8s-platform/benchmarks/results/*.csv
+          if git diff --cached --quiet; then
+            echo "No changes in benchmark CSV files to commit."
+          else
+            git commit -m "chore(benchmarks): update cloud k3s benchmark CSV results [skip ci]"
+            git pull --rebase -X theirs origin "${GITHUB_REF_NAME}"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+            echo "Pushed updated benchmark CSV results to ${GITHUB_REF_NAME}."
+          fi
+
+      - name: Collect Kubernetes diagnostics on failure
+        if: failure()
+        run: |
+          echo "=== NODES & PODS ==="
+          sudo KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl get nodes,pods -A -o wide || true
+          echo "=== VNF-SYSTEM EVENTS ==="
+          sudo KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl get events -n vnf-system --sort-by=.lastTimestamp | tail -n 40 || true
+          echo "=== POD LOGS (vnf-system) ==="
+          for pod in $(sudo KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl get pods -n vnf-system -o name 2>/dev/null); do
+            echo "--- Logs for $pod ---"
+            sudo KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl logs -n vnf-system "$pod" --tail=40 || true
+          done

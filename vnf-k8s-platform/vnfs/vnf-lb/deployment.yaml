@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vnf-lb
+  namespace: vnf-system
+  labels:
+    app: vnf-lb
+    vnf-role: loadbalancer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vnf-lb
+  template:
+    metadata:
+      labels:
+        app: vnf-lb
+        vnf-role: loadbalancer
+      annotations:
+        k8s.v1.cni.cncf.io/networks: "net-core-pool"
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8404"
+    spec:
+      containers:
+        - name: haproxy
+          image: vnf-lb:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: http
+            - containerPort: 8443
+              name: https
+            - containerPort: 8404
+              name: metrics
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: 8404
+            initialDelaySeconds: 2
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "200m"
+              memory: "128Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vnf-lb-svc
+  namespace: vnf-system
+  labels:
+    app: vnf-lb
+spec:
+  selector:
+    app: vnf-lb
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+    - name: https
+      port: 8443
+      targetPort: 8443
+    - name: metrics
+      port: 8404
+      targetPort: 8404

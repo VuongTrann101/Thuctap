@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vnf-firewall
+  namespace: vnf-system
+  labels:
+    app: vnf-firewall
+    vnf-role: security
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: vnf-firewall
+  template:
+    metadata:
+      labels:
+        app: vnf-firewall
+        vnf-role: security
+      annotations:
+        k8s.v1.cni.cncf.io/networks: '[
+          {"name": "net-access", "ips": ["10.10.1.10/24"]},
+          {"name": "net-mid", "ips": ["10.10.2.10/24"]}
+        ]'
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9101"
+    spec:
+      containers:
+        - name: firewall
+          image: vnf-firewall:1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: QOS_RATE_MBIT
+              value: "0"
+          securityContext:
+            privileged: true
+          ports:
+            - containerPort: 9101
+              name: metrics
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: 9101
+            initialDelaySeconds: 2
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "48Mi"
+            limits:
+              cpu: "300m"
+              memory: "128Mi"

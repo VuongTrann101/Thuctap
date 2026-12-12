@@ -1,0 +1,145 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-datasources
+  namespace: monitoring
+data:
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        uid: prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus-svc.monitoring.svc.cluster.local:9090
+        isDefault: true
+        editable: true
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-provider
+  namespace: monitoring
+data:
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: 'vnf-dashboards'
+        orgId: 1
+        folder: 'VNF Platform'
+        type: file
+        disableDeletion: false
+        updateIntervalSeconds: 15
+        options:
+          path: /var/lib/grafana/dashboards
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-vnf-dashboard
+  namespace: monitoring
+data:
+  vnf-dashboard.json: |
+    {
+      "annotations": {"list": []},
+      "editable": true,
+      "fiscalYearStartMonth": 0,
+      "graphTooltip": 0,
+      "id": null,
+      "links": [],
+      "refresh": "5s",
+      "schemaVersion": 39,
+      "tags": ["vnf", "nfv", "kubernetes"],
+      "templating": {"list": []},
+      "time": {"from": "now-15m", "to": "now"},
+      "title": "VNF Virtualization & Resource Management",
+      "uid": "vnf-k8s-overview",
+      "version": 1,
+      "panels": [
+        {
+          "id": 1,
+          "title": "VNF Resource Manager - Target Replicas",
+          "type": "stat",
+          "gridPos": {"h": 6, "w": 6, "x": 0, "y": 0},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [
+            {"expr": "vnf_rm_target_replicas", "legendFormat": "Target Replicas", "refId": "A"}
+          ]
+        },
+        {
+          "id": 2,
+          "title": "Observed HTTP/HTTPS Request Rate (RPS)",
+          "type": "stat",
+          "gridPos": {"h": 6, "w": 6, "x": 6, "y": 0},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [
+            {"expr": "vnf_rm_observed_rps", "legendFormat": "RPS", "refId": "A"}
+          ]
+        },
+        {
+          "id": 3,
+          "title": "Scale Out / Scale In Events",
+          "type": "stat",
+          "gridPos": {"h": 6, "w": 6, "x": 12, "y": 0},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [
+            {"expr": "vnf_rm_scale_out_total", "legendFormat": "Scale Out", "refId": "A"},
+            {"expr": "vnf_rm_scale_in_total", "legendFormat": "Scale In", "refId": "B"}
+          ]
+        },
+        {
+          "id": 4,
+          "title": "Firewall Accepted vs Dropped Packets",
+          "type": "stat",
+          "gridPos": {"h": 6, "w": 6, "x": 18, "y": 0},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [
+            {"expr": "vnf_firewall_packets_accepted_total", "legendFormat": "Accepted", "refId": "A"},
+            {"expr": "vnf_firewall_packets_dropped_total", "legendFormat": "Dropped", "refId": "B"}
+          ]
+        },
+        {
+          "id": 5,
+          "title": "Data Plane Throughput (bps) - Firewall & Router",
+          "type": "timeseries",
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 6},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [
+            {"expr": "vnf_firewall_rx_bps", "legendFormat": "Firewall RX bps", "refId": "A"},
+            {"expr": "vnf_firewall_tx_bps", "legendFormat": "Firewall TX bps", "refId": "B"},
+            {"expr": "vnf_router_rx_bps", "legendFormat": "Router RX bps", "refId": "C"}
+          ]
+        },
+        {
+          "id": 6,
+          "title": "HAProxy Request Rate & Auto-Scale Replicas",
+          "type": "timeseries",
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 6},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [
+            {"expr": "vnf_rm_observed_rps", "legendFormat": "Observed RPS", "refId": "A"},
+            {"expr": "vnf_rm_target_replicas", "legendFormat": "Target Replicas", "refId": "B"}
+          ]
+        },
+        {
+          "id": 7,
+          "title": "Container CPU Usage (vnf-system)",
+          "type": "timeseries",
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 14},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [
+            {"expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"vnf-system\",container!=\"\"}[30s]))", "legendFormat": "{{pod}}", "refId": "A"}
+          ]
+        },
+        {
+          "id": 8,
+          "title": "Container Memory Usage Bytes (vnf-system)",
+          "type": "timeseries",
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 14},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "targets": [
+            {"expr": "sum by (pod) (container_memory_working_set_bytes{namespace=\"vnf-system\",container!=\"\"})", "legendFormat": "{{pod}}", "refId": "A"}
+          ]
+        }
+      ]
+    }

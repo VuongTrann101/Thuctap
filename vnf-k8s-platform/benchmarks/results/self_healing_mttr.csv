@@ -1,0 +1,3 @@
+target_vnf,fault_type,pod_deleted,recovery_seconds,status
+vnf-firewall,pod_kill,vnf-firewall-784b4f984c-mhkpd,5.54,RECOVERED
+vnf-lb,pod_kill,vnf-lb-654d6c857f-88mcb,5.78,RECOVERED

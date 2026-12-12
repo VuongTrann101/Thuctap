@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vnf-router
+  namespace: vnf-system
+  labels:
+    app: vnf-router
+    vnf-role: routing
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: vnf-router
+  template:
+    metadata:
+      labels:
+        app: vnf-router
+        vnf-role: routing
+      annotations:
+        k8s.v1.cni.cncf.io/networks: '[
+          {"name": "net-mid", "ips": ["10.10.2.20/24"]},
+          {"name": "net-core", "ips": ["10.10.3.20/24"]}
+        ]'
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9102"
+    spec:
+      containers:
+        - name: router
+          image: vnf-router:1.0
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            privileged: true
+          ports:
+            - containerPort: 9102
+              name: metrics
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: 9102
+            initialDelaySeconds: 2
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "48Mi"
+            limits:
+              cpu: "300m"
+              memory: "128Mi"

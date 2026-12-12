@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""
+VNF Resource Manager (MAPE-K Closed-Loop Controller)
+Monitors Prometheus network telemetry (HTTP/HTTPS RPS + Firewall Data Plane bps)
+and scales vnf-lb & vnf-backend via the Kubernetes Scale API while preventing flapping.
+"""
+
+import csv
+import datetime
+import http.server
+import json
+import os
+import ssl
+import threading
+import time
+import urllib.parse
+import urllib.request
+
+PROM_URL = os.environ.get(
+    "PROMETHEUS_URL", "http://prometheus-svc.monitoring.svc.cluster.local:9090"
+)
+NAMESPACE = os.environ.get("TARGET_NAMESPACE", "vnf-system")
+TARGETS = os.environ.get("SCALE_TARGETS", "vnf-lb,vnf-backend").split(",")
+POLL_INTERVAL = int(os.environ.get("POLL_INTERVAL_SEC", "5"))
+SCALE_OUT_RPS = float(os.environ.get("SCALE_OUT_RPS", "30.0"))
+SCALE_IN_RPS = float(os.environ.get("SCALE_IN_RPS", "10.0"))
+MIN_REPLICAS = int(os.environ.get("MIN_REPLICAS", "1"))
+MAX_REPLICAS = int(os.environ.get("MAX_REPLICAS", "4"))
+SCALE_OUT_STREAK = int(os.environ.get("SCALE_OUT_STREAK", "2"))
+SCALE_IN_STREAK = int(os.environ.get("SCALE_IN_STREAK", "4"))
+COOLDOWN_SEC = int(os.environ.get("COOLDOWN_SEC", "25"))
+CSV_LOG = os.environ.get("CSV_LOG_PATH", "/tmp/rm-decisions.csv")
+METRICS_PORT = int(os.environ.get("METRICS_PORT", "9105"))
+
+SA_TOKEN_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+SA_CA_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+K8S_API = "https://kubernetes.default.svc"
+
+STATE = {
+    "observed_rps": 0.0,
+    "firewall_bps": 0.0,
+    "target_replicas": MIN_REPLICAS,
+    "scale_out_total": 0,
+    "scale_in_total": 0,
+}
+
+
+def query_prometheus(promql: str) -> float:
+    url = f"{PROM_URL}/api/v1/query?query={urllib.parse.quote(promql)}"
+    try:
+        with urllib.request.urlopen(url, timeout=4) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if data.get("status") != "success":
+            return 0.0
+        result = data.get("data", {}).get("result", [])
+        if not result:
+            return 0.0
+        return float(result[0]["value"][1])
+    except Exception as exc:
+        print(f"[WARN] Prometheus query failed ({promql}): {exc}")
+        return 0.0
+
+
+def k8s_request(method: str, path: str, body: dict | None = None) -> dict:
+    with open(SA_TOKEN_PATH, "r", encoding="utf-8") as f:
+        token = f.read().strip()
+    ctx = ssl.create_default_context(cafile=SA_CA_PATH)
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/json",
+    }
+    raw = None
+    if body is not None:
+        raw = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/merge-patch+json"
+    req = urllib.request.Request(f"{K8S_API}{path}", data=raw, headers=headers, method=method)
+    with urllib.request.urlopen(req, context=ctx, timeout=5) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def get_replicas(deployment: str) -> int:
+    try:
+        obj = k8s_request("GET", f"/apis/apps/v1/namespaces/{NAMESPACE}/deployments/{deployment}/scale")
+        return int(obj.get("spec", {}).get("replicas", MIN_REPLICAS))
+    except Exception as exc:
+        print(f"[WARN] Failed to read replicas for {deployment}: {exc}")
+        return MIN_REPLICAS
+
+
+def set_replicas(deployment: str, replicas: int) -> None:
+    k8s_request(
+        "PATCH",
+        f"/apis/apps/v1/namespaces/{NAMESPACE}/deployments/{deployment}/scale",
+        {"spec": {"replicas": replicas}},
+    )
+
+
+class MetricsHandler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/metrics":
+            self.send_response(404)
+            self.end_headers()
+            return
+        body = (
+            "# HELP vnf_rm_observed_rps Observed HTTP/HTTPS request rate from Prometheus\n"
+            "# TYPE vnf_rm_observed_rps gauge\n"
+            f"vnf_rm_observed_rps {STATE['observed_rps']:.2f}\n"
+            "# HELP vnf_rm_firewall_bps Observed Firewall Data Plane throughput in bps\n"
+            "# TYPE vnf_rm_firewall_bps gauge\n"
+            f"vnf_rm_firewall_bps {STATE['firewall_bps']:.2f}\n"
+            "# HELP vnf_rm_target_replicas Current target replica count managed by Resource Manager\n"
+            "# TYPE vnf_rm_target_replicas gauge\n"
+            f"vnf_rm_target_replicas {STATE['target_replicas']}\n"
+            "# HELP vnf_rm_scale_out_total Total scale-out operations executed\n"
+            "# TYPE vnf_rm_scale_out_total counter\n"
+            f"vnf_rm_scale_out_total {STATE['scale_out_total']}\n"
+            "# HELP vnf_rm_scale_in_total Total scale-in operations executed\n"
+            "# TYPE vnf_rm_scale_in_total counter\n"
+            f"vnf_rm_scale_in_total {STATE['scale_in_total']}\n"
+        ).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; version=0.0.4")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format, *args):
+        return
+
+
+def mapek_loop() -> None:
+    high_streak = 0
+    low_streak = 0
+    last_scale_ts = 0.0
+
+    with open(CSV_LOG, "w", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerow(
+            ["timestamp", "observed_rps", "firewall_bps", "current_replicas", "desired_replicas", "action"]
+        )
+
+    print(
+        f"[START] VNF Resource Manager watching {TARGETS} | "
+        f"scale_out>={SCALE_OUT_RPS} rps (streak {SCALE_OUT_STREAK}), "
+        f"scale_in<={SCALE_IN_RPS} rps (streak {SCALE_IN_STREAK}), cooldown={COOLDOWN_SEC}s"
+    )
+
+    while True:
+        # 1. Monitor
+        rps = query_prometheus('sum(rate(haproxy_frontend_http_requests_total{proxy=~"http_in|https_in"}[20s]))')
+        fw_bps = query_prometheus("sum(vnf_firewall_rx_bps)")
+        current = get_replicas(TARGETS[0].strip())
+
+        STATE["observed_rps"] = rps
+        STATE["firewall_bps"] = fw_bps
+        STATE["target_replicas"] = current
+
+        # 2. Analyze
+        now = time.time()
+        in_cooldown = (now - last_scale_ts) < COOLDOWN_SEC
+        desired = current
+        action = "HOLD"
+
+        if rps >= SCALE_OUT_RPS:
+            high_streak += 1
+            low_streak = 0
+        elif rps <= SCALE_IN_RPS:
+            low_streak += 1
+            high_streak = 0
+        else:
+            high_streak = 0
+            low_streak = 0
+
+        if not in_cooldown:
+            if high_streak >= SCALE_OUT_STREAK and current < MAX_REPLICAS:
+                step = 2 if rps >= (SCALE_OUT_RPS * 3) and (current + 2) <= MAX_REPLICAS else 1
+                desired = min(MAX_REPLICAS, current + step)
+                action = "SCALE_OUT"
+            elif low_streak >= SCALE_IN_STREAK and current > MIN_REPLICAS:
+                desired = max(MIN_REPLICAS, current - 1)
+                action = "SCALE_IN"
+
+        # 3. Plan & Execute
+        if desired != current:
+            for dep in [t.strip() for t in TARGETS if t.strip()]:
+                try:
+                    set_replicas(dep, desired)
+                except Exception as exc:
+                    print(f"[ERROR] Failed to scale {dep} to {desired}: {exc}")
+            last_scale_ts = now
+            high_streak = 0
+            low_streak = 0
+            STATE["target_replicas"] = desired
+            if action == "SCALE_OUT":
+                STATE["scale_out_total"] += 1
+            elif action == "SCALE_IN":
+                STATE["scale_in_total"] += 1
+
+        ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        print(
+            f"[{ts}] rps={rps:.2f} fw_bps={fw_bps:.0f} current={current} desired={desired} "
+            f"action={action} (hi={high_streak}, lo={low_streak}, cooldown={in_cooldown})"
+        )
+        with open(CSV_LOG, "a", newline="", encoding="utf-8") as f:
+            csv.writer(f).writerow([ts, f"{rps:.2f}", f"{fw_bps:.0f}", current, desired, action])
+
+        time.sleep(POLL_INTERVAL)
+
+
+if __name__ == "__main__":
+    t = threading.Thread(target=mapek_loop, daemon=True)
+    t.start()
+    http.server.ThreadingHTTPServer(("0.0.0.0", METRICS_PORT), MetricsHandler).serve_forever()
