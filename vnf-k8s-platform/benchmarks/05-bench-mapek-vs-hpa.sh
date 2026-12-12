@@ -21,7 +21,7 @@ trap cleanup EXIT
 kubectl wait --for=condition=Ready pod --all -n vnf-system --timeout=120s >/dev/null
 kubectl wait --for=condition=Ready pod --all -n monitoring --timeout=120s >/dev/null
 
-echo "controller,elapsed_sec,observed_rps,cpu_millicores,cpu_utilization_pct,vnf_lb_replicas,vnf_backend_replicas" > "$OUT_CSV"
+echo "controller,elapsed_sec,observed_rps,cpu_millicores,cpu_utilization_pct,latency_ms,vnf_lb_replicas,vnf_backend_replicas" > "$OUT_CSV"
 
 query_prom() {
     local promql="$1"
@@ -41,13 +41,15 @@ print(f'{float(res[0][\"value\"][1]):.2f}' if res else '0.00')
 sample_comparison() {
     local controller="$1"
     local elapsed="$2"
-    local rps cpu_m lb_rep be_rep cpu_pct
+    local rps cpu_m lb_rep be_rep cpu_pct lat_sec lat_ms
     rps=$(query_prom 'sum(rate(haproxy_frontend_http_requests_total{proxy=~"http_in|https_in"}[20s]))')
     cpu_m=$(query_prom 'sum(rate(container_cpu_usage_seconds_total{namespace="vnf-system",pod=~"vnf-lb-.*",container="haproxy"}[30s]))*1000')
     lb_rep=$(kubectl get deploy vnf-lb -n vnf-system -o jsonpath='{.spec.replicas}')
     be_rep=$(kubectl get deploy vnf-backend -n vnf-system -o jsonpath='{.spec.replicas}')
     cpu_pct=$(python3 -c "reps=max(1, int('${lb_rep}')); print(f'{(float(\"${cpu_m}\") / (50.0 * reps)) * 100.0:.1f}')")
-    local row="${controller},${elapsed},${rps},${cpu_m},${cpu_pct},${lb_rep},${be_rep}"
+    lat_sec=$(kubectl exec -n vnf-system traffic-client -- curl -s -o /dev/null -w "%{time_total}" --max-time 3 http://10.10.3.20:8080/ 2>/dev/null || echo "0")
+    lat_ms=$(python3 -c "print(f'{float(\"${lat_sec:-0}\") * 1000.0:.2f}')" 2>/dev/null || echo "0.00")
+    local row="${controller},${elapsed},${rps},${cpu_m},${cpu_pct},${lat_ms},${lb_rep},${be_rep}"
     echo "$row"
     echo "$row" >> "$OUT_CSV"
 }
