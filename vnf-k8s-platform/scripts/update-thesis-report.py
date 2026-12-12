@@ -228,10 +228,10 @@ def rewrite_natural_prose(doc) -> None:
             "(tiêu thụ dưới 35 MiB RAM) với quyền RBAC tối thiểu trên tài nguyên deployments và deployments/scale trong namespace "
             "vnf-system. Các tham số thực nghiệm gồm POLL_INTERVAL_SEC=5, SCALE_OUT_RPS=30, SCALE_IN_RPS=10, "
             "SCALE_OUT_BPS=80000000 (80 Mbps), SCALE_IN_BPS=5000000 (5 Mbps), MIN_REPLICAS=1, MAX_REPLICAS=4, "
-            "SCALE_OUT_STREAK=2, SCALE_IN_STREAK=4 và COOLDOWN_SEC=25. Khi lưu lượng HTTP vượt 30 RPS hoặc băng thông "
-            "Firewall đạt từ 80 Mbps trở lên trong 2 chu kỳ liên tiếp (10 giây), bộ điều khiển gọi Kubernetes Scale API mở rộng "
-            "đồng thời vnf-lb và vnf-backend. Ngoài ra, controller.py xử lý tín hiệu SIGTERM/SIGINT kết hợp "
-            "terminationGracePeriodSeconds: 5 để Pod tắt gọn dưới 1 giây khi kiểm thử đối sánh với HPA."
+            "SCALE_OUT_STREAK=2, SCALE_IN_STREAK=4, COOLDOWN_SEC=25, SCALING_MODE=predictive, PREDICT_HORIZON_SEC=10 và "
+            "TARGET_RPS_PER_POD=250. Bộ điều khiển kết hợp EWMA và tốc độ tăng trưởng lưu lượng để dự báo tải ngắn hạn, "
+            "chủ động mở rộng đồng thời vnf-lb và vnf-backend trước khi nghẽn. Ngoài ra, controller.py xử lý tín hiệu SIGTERM/SIGINT "
+            "kết hợp terminationGracePeriodSeconds: 5 để Pod tắt gọn dưới 1 giây khi đối sánh với HPA."
         ),
         "Ghi chú tiến độ:": (
             "Để đảm bảo tính khách quan và khả năng tái lập, toàn bộ kịch bản kiểm thử (benchmarks/01..05) được chạy tự động "
@@ -253,8 +253,12 @@ def update_experiment_tables(doc) -> None:
     mttr_rows = read_csv_dicts(RES_DIR / "self_healing_mttr.csv")
     cmp_rows = read_csv_dicts(RES_DIR / "mapek_vs_hpa.csv")
 
+    sec_rows = read_csv_dicts(RES_DIR / "security_mitigation.csv")
+
     # 1. Update Kịch bản 1 text & Table 3
     p_kb1 = find_paragraph(doc, "Sử dụng kịch bản 01-verify-sfc.sh")
+    if p_kb1 is None:
+        p_kb1 = find_paragraph(doc, "Tôi chạy kịch bản 01-verify-sfc.sh")
     if p_kb1 is not None:
         set_paragraph_text(
             p_kb1,
@@ -349,67 +353,102 @@ def update_experiment_tables(doc) -> None:
     if p_ch4 is not None and cmp_rows:
         p_365 = find_paragraph(doc, "3.6.5.")
         hpa_rows = [r for r in cmp_rows if r["controller"] == "k8s_hpa_cpu"]
-        mapek_rows = [r for r in cmp_rows if r["controller"] == "custom_mapek_rps"]
-        hpa_peak_rps = max((float(r["observed_rps"]) for r in hpa_rows), default=0.0)
-        hpa_peak_cpu = max((float(r["cpu_utilization_pct"]) for r in hpa_rows), default=0.0)
-        hpa_max_rep = max((int(r["vnf_lb_replicas"]) for r in hpa_rows), default=1)
-        hpa_be_rep = max((int(r["vnf_backend_replicas"]) for r in hpa_rows), default=1)
-        mk_peak_rps = max((float(r["observed_rps"]) for r in mapek_rows), default=0.0)
-        mk_peak_cpu = max((float(r["cpu_utilization_pct"]) for r in mapek_rows), default=0.0)
-        mk_max_rep = max((int(r["vnf_lb_replicas"]) for r in mapek_rows), default=1)
+        re_rows = [r for r in cmp_rows if r["controller"] in ("reactive_mapek", "custom_mapek_rps")]
+        pr_rows = [r for r in cmp_rows if r["controller"] == "predictive_mapek"]
 
-        has_lat = "latency_ms" in cmp_rows[0]
-        hpa_lat = (
-            sum(float(r["latency_ms"]) for r in hpa_rows if float(r.get("latency_ms", 0)) > 0)
-            / max(1, sum(1 for r in hpa_rows if float(r.get("latency_ms", 0)) > 0))
-            if has_lat
-            else 0.0
-        )
-        mk_lat = (
-            sum(float(r["latency_ms"]) for r in mapek_rows if float(r.get("latency_ms", 0)) > 0)
-            / max(1, sum(1 for r in mapek_rows if float(r.get("latency_ms", 0)) > 0))
-            if has_lat
-            else 0.0
-        )
+        def summarize_phase(phase_rows: list[dict[str, str]], default_be: int | None = None):
+            peak_rps = max((float(r["observed_rps"]) for r in phase_rows), default=0.0)
+            peak_cpu = max((float(r["cpu_utilization_pct"]) for r in phase_rows), default=0.0)
+            max_lb = max((int(r["vnf_lb_replicas"]) for r in phase_rows), default=1)
+            max_be = max((int(r["vnf_backend_replicas"]) for r in phase_rows), default=(default_be or max_lb))
+            lats = [float(r["latency_ms"]) for r in phase_rows if float(r.get("latency_ms", 0)) > 0]
+            avg_lat = (sum(lats) / len(lats)) if lats else 0.0
+            return peak_rps, peak_cpu, max_lb, max_be, avg_lat
 
+        hpa_rps, hpa_cpu, hpa_lb, hpa_be, hpa_lat = summarize_phase(hpa_rows, 1)
+        re_rps, re_cpu, re_lb, re_be, re_lat = summarize_phase(re_rows)
+        pr_rps, pr_cpu, pr_lb, pr_be, pr_lat = summarize_phase(pr_rows)
+
+        headers = ["Cơ chế điều phối", "Tốc độ đỉnh (RPS)", "CPU cao nhất (%)", "Replica LB / Backend", "Độ trễ TB (ms)"]
+        rows: list[list[str]] = [
+            ["Kubernetes HPA (CPU >= 60%)", f"{hpa_rps:.2f}", f"{hpa_cpu:.1f}%", f"{hpa_lb} / {hpa_be}", f"{hpa_lat:.2f}" if hpa_lat > 0 else "Chưa ghi nhận"],
+        ]
+        if re_rows:
+            rows.append(["Reactive MAPE-K (RPS >= 30)", f"{re_rps:.2f}", f"{re_cpu:.1f}%", f"{re_lb} / {re_be}", f"{re_lat:.2f}" if re_lat > 0 else "Chưa ghi nhận"])
+        if pr_rows:
+            rows.append(["Predictive MAPE-K (EWMA + Trend)", f"{pr_rps:.2f}", f"{pr_cpu:.1f}%", f"{pr_lb} / {pr_be}", f"{pr_lat:.2f}" if pr_lat > 0 else "Chưa ghi nhận"])
+
+        best_rps = pr_rps if pr_rows else re_rps
+        best_lb = pr_lb if pr_rows else re_lb
         intro_365 = (
-            "Kịch bản 05-bench-mapek-vs-hpa.sh thực hiện đối sánh trực tiếp giữa bộ HPA mặc định của Kubernetes (ngưỡng CPU 60%) "
-            "và bộ điều phối Custom MAPE-K (giám sát RPS mạng) trên cùng mức tải ApacheBench trong 35 giây. "
-            f"Ở pha HPA mặc định, dù tải đã đạt {hpa_peak_rps:.2f} RPS nhưng CPU tối đa của HAProxy mới đạt {hpa_peak_cpu:.1f}% "
-            f"(thấp hơn ngưỡng 60%) nên HPA giữ nguyên {hpa_max_rep} bản sao vnf-lb và {hpa_be_rep} bản sao vnf-backend. "
-            f"Ngược lại, bộ điều phối MAPE-K phát hiện lưu lượng vượt 30 RPS ngay những giây đầu, chủ động mở rộng lên {mk_max_rep} "
-            f"bản sao đồng bộ và nâng thông lượng đỉnh lên {mk_peak_rps:.2f} RPS."
+            "Kịch bản 05-bench-mapek-vs-hpa.sh thực hiện đối sánh giữa HPA mặc định của Kubernetes (ngưỡng CPU 60%) "
+            "với bộ điều phối Reactive MAPE-K và Predictive MAPE-K (dự báo EWMA kết hợp xu hướng) trên cùng mức tải trong 35 giây mỗi pha. "
+            f"Ở pha HPA mặc định, dù tải đạt {hpa_rps:.2f} RPS nhưng CPU tối đa của HAProxy chỉ đạt {hpa_cpu:.1f}% "
+            f"(thấp hơn ngưỡng 60%) nên HPA giữ nguyên {hpa_lb} bản sao vnf-lb và {hpa_be} bản sao vnf-backend. "
+            f"Trong khi đó, cơ chế MAPE-K phát hiện tăng tải mạng tức thì, mở rộng lên {best_lb} bản sao đồng bộ và đạt thông lượng đỉnh {best_rps:.2f} RPS."
         )
 
         if p_365 is None:
-            # Insert right before CHƯƠNG 4
             prev_el = p_ch4._element.getprevious()
             anchor = docx.text.paragraph.Paragraph(prev_el, p_ch4._parent) if prev_el is not None else p_ch4
-            h3 = insert_paragraph_after(anchor, "3.6.5. Kịch bản 5: Đối sánh Custom MAPE-K (Network RPS) và Kubernetes HPA (CPU%)", style="Heading 3")
+            h3 = insert_paragraph_after(anchor, "3.6.5. Kịch bản 5: Đối sánh Kubernetes HPA, Reactive MAPE-K và Predictive MAPE-K", style="Heading 3")
             p_desc = insert_paragraph_after(h3, intro_365, style="Normal")
-            p_cap = insert_paragraph_after(p_desc, "Bảng 3.7. Đối sánh hiệu năng giữa Kubernetes HPA (CPU) và Custom MAPE-K (Network RPS)", style="Normal")
-            set_paragraph_text(p_cap, "Bảng 3.7. Đối sánh hiệu năng giữa Kubernetes HPA (CPU) và Custom MAPE-K (Network RPS)", size_pt=12.0, bold=True)
-            headers = ["Cơ chế điều phối", "Tốc độ đỉnh (RPS)", "CPU cao nhất (%)", "Replica LB / Backend", "Độ trễ TB (ms)"]
-            rows = [
-                ["Kubernetes HPA (CPU >= 60%)", f"{hpa_peak_rps:.2f}", f"{hpa_peak_cpu:.1f}%", f"{hpa_max_rep} / {hpa_be_rep}", f"{hpa_lat:.2f}" if has_lat and hpa_lat > 0 else "Chưa ghi nhận"],
-                ["Custom MAPE-K (Network RPS)", f"{mk_peak_rps:.2f}", f"{mk_peak_cpu:.1f}%", f"{mk_max_rep} / {mk_max_rep}", f"{mk_lat:.2f}" if has_lat and mk_lat > 0 else "Chưa ghi nhận"],
-            ]
+            p_cap = insert_paragraph_after(p_desc, "Bảng 3.7. Đối sánh hiệu năng giữa Kubernetes HPA, Reactive MAPE-K và Predictive MAPE-K", style="Normal")
+            set_paragraph_text(p_cap, "Bảng 3.7. Đối sánh hiệu năng giữa Kubernetes HPA, Reactive MAPE-K và Predictive MAPE-K", size_pt=12.0, bold=True)
             insert_table_after(doc, p_cap, headers, rows)
         else:
-            # Update existing 3.6.5 paragraph & Table 7 cleanly
+            set_paragraph_text(p_365, "3.6.5. Kịch bản 5: Đối sánh Kubernetes HPA, Reactive MAPE-K và Predictive MAPE-K", size_pt=13.0, bold=True)
             next_el = p_365._element.getnext()
             if next_el is not None and next_el.tag.endswith("}p"):
                 p_desc = docx.text.paragraph.Paragraph(next_el, p_365._parent)
                 set_paragraph_text(p_desc, intro_365, size_pt=13.0)
+            p_cap7 = find_paragraph(doc, "Bảng 3.7.")
+            if p_cap7 is not None:
+                set_paragraph_text(p_cap7, "Bảng 3.7. Đối sánh hiệu năng giữa Kubernetes HPA, Reactive MAPE-K và Predictive MAPE-K", size_pt=12.0, bold=True)
             t7 = find_table_after_paragraph(doc, "Bảng 3.7.")
-            if t7 is not None and len(t7.rows) >= 3:
-                rows = [
-                    ["Kubernetes HPA (CPU >= 60%)", f"{hpa_peak_rps:.2f}", f"{hpa_peak_cpu:.1f}%", f"{hpa_max_rep} / {hpa_be_rep}", f"{hpa_lat:.2f}" if has_lat and hpa_lat > 0 else "Chưa ghi nhận"],
-                    ["Custom MAPE-K (Network RPS)", f"{mk_peak_rps:.2f}", f"{mk_peak_cpu:.1f}%", f"{mk_max_rep} / {mk_max_rep}", f"{mk_lat:.2f}" if has_lat and mk_lat > 0 else "Chưa ghi nhận"],
-                ]
+            if t7 is not None:
+                while len(t7.rows) < 1 + len(rows):
+                    t7.add_row()
                 for ri, rvals in enumerate(rows, start=1):
                     for ci, val in enumerate(rvals):
                         set_cell_text(t7.rows[ri].cells[ci], val, 12.0)
+
+    # Insert/Update Section 3.6.6 (Mini-SOAR) before CHƯƠNG 4
+    if p_ch4 is not None and sec_rows:
+        sr = sec_rows[0]
+        intro_366 = (
+            "Kịch bản 07-bench-security-mitigation.sh kiểm chứng khả năng tự phòng thủ vòng kín (Mini-SOAR) tích hợp trên vnf-firewall. "
+            f"Từ IP nguồn {sr['attacker_ip']} đang truy cập HTTP bình thường (mã {sr['http_before_attack']}), tôi phát liên tiếp 6 gói dò cổng Telnet TCP/23. "
+            f"Bộ phân tích gói tin nhận diện hành vi quét cổng và tự động chèn luật chặn IP này sau {sr['mitigation_seconds']} giây, khiến các truy cập HTTP sau đó "
+            f"từ IP tấn công bị chặn (mã {sr['http_after_ban']}) trong khi máy khách hợp lệ 10.10.1.100 vẫn truy cập bình thường (HTTP {sr['legit_client_http']})."
+        )
+        p_366 = find_paragraph(doc, "3.6.6.")
+        sec_headers = ["IP nguồn tấn công", "Hành vi kích hoạt", "HTTP trước chặn", "Thời gian tự chặn (s)", "HTTP sau chặn", "Khách hợp lệ"]
+        sec_table_rows = [[
+            sr["attacker_ip"],
+            "Quét cổng TCP/23 (6 SYN)",
+            f"HTTP {sr['http_before_attack']}",
+            f"{sr['mitigation_seconds']}s",
+            f"Bị chặn ({sr['http_after_ban']})",
+            f"HTTP {sr['legit_client_http']}",
+        ]]
+        if p_366 is None:
+            prev_el = p_ch4._element.getprevious()
+            anchor = docx.text.paragraph.Paragraph(prev_el, p_ch4._parent) if prev_el is not None else p_ch4
+            h3_6 = insert_paragraph_after(anchor, "3.6.6. Kịch bản 6: Tự phòng thủ vòng kín chống quét cổng (Mini-SOAR)", style="Heading 3")
+            p_d6 = insert_paragraph_after(h3_6, intro_366, style="Normal")
+            p_c8 = insert_paragraph_after(p_d6, "Bảng 3.8. Kết quả kiểm chứng cơ chế tự động phát hiện và chặn IP tấn công (Mini-SOAR)", style="Normal")
+            set_paragraph_text(p_c8, "Bảng 3.8. Kết quả kiểm chứng cơ chế tự động phát hiện và chặn IP tấn công (Mini-SOAR)", size_pt=12.0, bold=True)
+            insert_table_after(doc, p_c8, sec_headers, sec_table_rows)
+        else:
+            next_el = p_366._element.getnext()
+            if next_el is not None and next_el.tag.endswith("}p"):
+                p_d6 = docx.text.paragraph.Paragraph(next_el, p_366._parent)
+                set_paragraph_text(p_d6, intro_366, size_pt=13.0)
+            t8 = find_table_after_paragraph(doc, "Bảng 3.8.")
+            if t8 is not None and len(t8.rows) >= 2:
+                for ci, val in enumerate(sec_table_rows[0]):
+                    set_cell_text(t8.rows[1].cells[ci], val, 12.0)
 
 
 def insert_all_figures(doc) -> None:
@@ -462,7 +501,7 @@ def upgrade_chapter_4(doc) -> None:
             size_pt=13.0,
         )
 
-    p_pending = find_paragraph(doc, "Các bảng số liệu thực nghiệm chi tiết ở Mục 3.6")
+    p_pending = find_paragraph(doc, "Các bảng số liệu thực nghiệm chi tiết ở Mục 3.6") or find_paragraph(doc, "Các kịch bản kiểm thử ở Mục 3.6")
     if p_pending is not None:
         qos_rows = read_csv_dicts(RES_DIR / "qos_throughput.csv")
         mttr_rows = read_csv_dicts(RES_DIR / "self_healing_mttr.csv")
@@ -473,9 +512,9 @@ def upgrade_chapter_4(doc) -> None:
         set_paragraph_text(
             p_pending,
             f"Các kịch bản kiểm thử ở Mục 3.6 đã xác minh đầy đủ chuỗi SFC, chính sách tường lửa (chặn Telnet 23, IP đen, "
-            f"chống ICMP flood, cô lập NetworkPolicy), mã hóa TLS 1.3 qua Secret, điều phối băng thông tc TBF ({qos_50} Mbps ở ngưỡng 50 Mbps "
-            f"và {qos_10} Mbps ở ngưỡng 10 Mbps), tự động co giãn MAPE-K vượt trội so với HPA mặc định và thời gian tự phục hồi sự cố "
-            f"nhanh ({fw_mttr} giây với vnf-firewall và {lb_mttr} giây với vnf-lb).",
+            f"chống ICMP flood, cô lập NetworkPolicy và tự phòng thủ Mini-SOAR), mã hóa TLS 1.3 qua Secret, điều phối băng thông "
+            f"tc TBF ({qos_50} Mbps ở ngưỡng 50 Mbps và {qos_10} Mbps ở ngưỡng 10 Mbps), tự động co giãn Predictive MAPE-K vượt trội "
+            f"so với HPA mặc định và thời gian tự phục hồi sự cố nhanh ({fw_mttr} giây với vnf-firewall và {lb_mttr} giây với vnf-lb).",
             size_pt=13.0,
         )
 
@@ -484,7 +523,15 @@ def upgrade_chapter_4(doc) -> None:
     if p_old_42 is not None:
         set_paragraph_text(p_old_42, "4.3. Hướng phát triển của đồ án", size_pt=13.0, bold=True)
 
-    # Insert 4.2. Đánh giá các hạn chế và phương án tối ưu before 4.3 if missing
+    p_lim6 = find_paragraph(doc, "− Ngưỡng co giãn tĩnh trong MAPE-K")
+    if p_lim6 is not None:
+        set_paragraph_text(
+            p_lim6,
+            "− Co giãn đồng tỷ lệ giữa vnf-lb và vnf-backend: Mặc dù controller đã tích hợp dự báo EWMA kết hợp xu hướng, "
+            "ngưỡng băng thông Firewall bps và TARGET_RPS_PER_POD, hiện tại vnf-lb và vnf-backend vẫn co giãn cùng một số lượng replica. "
+            "Phương án tối ưu là tách ngưỡng mở rộng độc lập theo từng tầng (ví dụ 1 Pod cân bằng tải phục vụ nhiều Pod ứng dụng).",
+            size_pt=13.0,
+        )
     p_43 = find_paragraph(doc, "4.3. Hướng phát triển")
     if p_43 is not None and find_paragraph(doc, "4.2. Đánh giá các hạn chế") is None:
         prev_el = p_43._element.getprevious()
@@ -502,7 +549,7 @@ def upgrade_chapter_4(doc) -> None:
             "− Điểm nghẽn đơn lẻ (SPOF) ở Firewall và Router: Do gắn IP tĩnh và chạy 1 bản sao (strategy Recreate), khi Pod vnf-firewall gặp sự cố vẫn gián đoạn khoảng 5 giây. Phương án tối ưu là chạy cặp dự phòng Active-Standby dùng VRRP/Keepalived.",
             "− Quyền privileged trên vnf-firewall và vnf-router: Hai VNF chuyển tiếp vẫn giữ privileged: true để chỉnh tham số sysctl trên các card mạng Multus gắn động sau khi khởi tạo (trong khi traffic-client và vnf-iperf-server đã rút về NET_ADMIN và NET_RAW). Phương án tối ưu là cấu hình sysctl qua CNI tuning plugin hoặc InitContainer chuyên biệt.",
             "− Lưu trữ tạm của Prometheus và cảnh báo: Prometheus hiện dùng emptyDir và chưa tích hợp Alertmanager, nên dữ liệu lịch sử mất khi khởi động lại Pod. Phương án tối ưu là gắn PersistentVolumeClaim và cấu hình quy tắc cảnh báo tự động khi tỷ lệ gói bị chặn tăng đột biến.",
-            "− Ngưỡng co giãn tĩnh trong MAPE-K: Dù đã kết hợp cả RPS và băng thông Firewall (bps) kèm ngưỡng tách biệt, bộ điều khiển vẫn dùng ngưỡng cố định và scale đồng bộ hai lớp vnf-lb/vnf-backend. Phương án tối ưu là tính tải trung bình trên mỗi Pod (RPS/replica) và tách tỷ lệ scale độc lập giữa lớp cân bằng tải và lớp ứng dụng.",
+            "− Co giãn đồng tỷ lệ giữa vnf-lb và vnf-backend: Mặc dù controller đã tích hợp dự báo EWMA kết hợp xu hướng, ngưỡng băng thông Firewall bps và TARGET_RPS_PER_POD, hiện tại vnf-lb và vnf-backend vẫn co giãn cùng một số lượng replica. Phương án tối ưu là tách ngưỡng mở rộng độc lập theo từng tầng (ví dụ 1 Pod cân bằng tải phục vụ nhiều Pod ứng dụng).",
         ]
         for item in limitations:
             cur = insert_paragraph_after(cur, item, style="List Paragraph")
