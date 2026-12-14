@@ -86,6 +86,17 @@ COLUMN_LABELS = {
     "failover_worker": "Worker dự phòng",
     "eviction_toleration_sec": "Ngưỡng phát hiện (s)",
     "failover_seconds": "Thời gian chuyển đổi (s)",
+    "test_case": "Hạng mục kiểm chứng",
+    "target_component": "Thành phần",
+    "metric_or_detail": "Chỉ số kiểm tra",
+    "measured_value": "Kết quả đo",
+    "expected_criterion": "Tiêu chí đạt",
+    "step": "Bước (t)",
+    "actual_rps": "Tải thực tế (RPS)",
+    "ewma_pred_rps": "Dự báo EWMA (RPS)",
+    "hw_cusum_pred_rps": "Holt-Winters + CUSUM (RPS)",
+    "cusum_score": "Điểm CUSUM",
+    "spike_detected": "Cờ đột biến",
 }
 
 
@@ -507,16 +518,16 @@ def generate_architecture_diagram() -> str | None:
         ax.text(x + w / 2, y + h * 0.28, sub, ha="center", va="center", fontsize=8.0, color="#334155")
 
     # Management Plane components
-    draw_box(7, 34, 23, 10.5, "Prometheus (:30090)", "Thu thập chỉ số mỗi 5s", "#ffffff", "#60a5fa")
-    draw_box(38, 34, 22, 10.5, "Grafana (:30300)", "Dashboard 8 biểu đồ", "#ffffff", "#60a5fa")
-    draw_box(68, 34, 27, 10.5, "Resource Manager (:9105)", "Vòng lặp MAPE-K (RPS + bps)", "#dbeafe", "#2563eb")
+    draw_box(5, 34, 28, 10.5, "Prometheus + Alertmanager", ":30090 PVC + :30093 (5 Alerts)", "#ffffff", "#60a5fa")
+    draw_box(37, 34, 21, 10.5, "Grafana (:30300)", "Dashboard 8 biểu đồ", "#ffffff", "#60a5fa")
+    draw_box(62, 34, 34, 10.5, "HA Resource Manager (x2)", "Lease HA + Holt-Winters/CUSUM", "#dbeafe", "#2563eb")
 
     # Data Plane components
     draw_box(4, 7.5, 16, 12.5, "traffic-client", "net1: 10.10.1.100\n(net-access)", "#ffffff", "#34d399")
-    draw_box(24, 7.5, 17, 12.5, "vnf-firewall", "10.10.1.10 / 2.10\niptables + tc QoS", "#fef3c7", "#f59e0b")
-    draw_box(45, 7.5, 16, 12.5, "vnf-router", "10.10.2.20 / 3.20\nL3 + VIP :8080/8443", "#ffffff", "#34d399")
-    draw_box(65, 14.5, 15, 7.5, "vnf-lb (1..4)", "HAProxy + TLS 1.3\nSecret vnf-lb-tls", "#dcfce7", "#16a34a")
-    draw_box(83, 14.5, 13, 7.5, "vnf-backend", "NGINX (1..4)\nNetworkPolicy", "#ffffff", "#16a34a")
+    draw_box(24, 7.5, 17, 12.5, "vnf-firewall", "10.10.1.10 / 2.10\nSOAR TTL + ConfigMap", "#fef3c7", "#f59e0b")
+    draw_box(45, 7.5, 16, 12.5, "vnf-router", "10.10.2.20 / 3.20\nMultus L7 Sync", "#ffffff", "#34d399")
+    draw_box(65, 14.5, 15, 7.5, "vnf-lb (1..3)", "TLS 1.3 + L7 DDoS\nStick-Tables", "#dcfce7", "#16a34a")
+    draw_box(83, 14.5, 13, 7.5, "vnf-backend", "NGINX (1..4)\nmTLS :8443", "#ffffff", "#16a34a")
     draw_box(67, 5.0, 27, 6.8, "vnf-iperf-server (10.10.3.100)", "Đích đo thông lượng TCP / UDP (net-core)", "#ffffff", "#34d399")
 
     # Arrows
@@ -626,6 +637,56 @@ def generate_xdp_chart(rows: list[dict[str, str]]) -> str | None:
     return "charts/05_xdp_vs_iptables.svg"
 
 
+def generate_forecast_chart(rows: list[dict[str, str]]) -> str | None:
+    if not rows:
+        return None
+    xs = [float(r["step"]) for r in rows]
+    actual = [float(r["actual_rps"]) for r in rows]
+    ewma = [float(r["ewma_pred_rps"]) for r in rows]
+    hw = [float(r["hw_cusum_pred_rps"]) for r in rows]
+    spikes = [int(r.get("spike_detected", 0)) for r in rows]
+
+    svg_path = CHARTS_DIR / "07_forecast_holt_winters.svg"
+    png_path = CHARTS_DIR / "07_forecast_holt_winters.png"
+
+    if HAS_MPL:
+        fig, ax = plt.subplots(figsize=(9.2, 4.6), dpi=200)
+        ax.plot(xs, actual, color="#0f172a", linewidth=2.3, marker="o", markersize=4, label="Actual Workload (Periodic + Non-Linear Spike)")
+        ax.plot(xs, ewma, color="#f59e0b", linestyle="--", linewidth=2.0, label="Classic EWMA + Linear Trend")
+        ax.plot(xs, hw, color="#2563eb", linewidth=2.2, marker="s", markersize=3.5, label="Holt-Winters Seasonal + CUSUM Hybrid")
+
+        spike_xs = [x for x, s in zip(xs, spikes) if s == 1]
+        spike_ys = [y for y, s in zip(actual, spikes) if s == 1]
+        if spike_xs:
+            ax.scatter(spike_xs, spike_ys, color="#ef4444", s=70, zorder=5, label="CUSUM Non-Linear Spike Trigger")
+
+        ax.axvspan(0, 11.5, color="#f1f5f9", alpha=0.7, label="Initial Seasonal Warm-up (1 Cycle)")
+        ax.set_title("Traffic Forecasting: Holt-Winters Seasonal + CUSUM vs Classic EWMA", fontsize=12, fontweight="bold")
+        ax.set_xlabel("Time Step (t)")
+        ax.set_ylabel("HTTP/HTTPS Request Rate (RPS)")
+        ax.grid(True, linestyle="--", alpha=0.38)
+        ax.legend(loc="upper left", fontsize=8.5)
+        fig.tight_layout()
+        fig.savefig(png_path, dpi=220)
+        fig.savefig(svg_path)
+        plt.close(fig)
+        return "charts/07_forecast_holt_winters.png"
+
+    svg_line_chart(
+        svg_path,
+        "Traffic Forecasting: Holt-Winters + CUSUM vs EWMA",
+        "Time Step (t)",
+        "Request Rate (RPS)",
+        xs,
+        [
+            ("Actual RPS", actual, "#0f172a"),
+            ("EWMA Pred", ewma, "#f59e0b"),
+            ("Holt-Winters + CUSUM", hw, "#2563eb"),
+        ],
+    )
+    return "charts/07_forecast_holt_winters.svg"
+
+
 def main() -> None:
     CHARTS_DIR.mkdir(parents=True, exist_ok=True)
     generate_architecture_diagram()
@@ -638,12 +699,15 @@ def main() -> None:
     sec_rows = read_csv_dicts(RES_DIR / "security_mitigation.csv")
     xdp_rows = read_csv_dicts(RES_DIR / "xdp_vs_iptables.csv")
     mn_rows = read_csv_dicts(RES_DIR / "multinode_failover.csv")
+    fc_rows = read_csv_dicts(RES_DIR / "forecast_comparison.csv")
+    res_rows = read_csv_dicts(RES_DIR / "resilience_l7_security.csv")
 
     c1 = generate_qos_chart(qos_rows)
     c2 = generate_autoscale_chart(auto_rows)
     c3 = generate_mttr_chart(mttr_rows)
     c4 = generate_comparison_chart(cmp_rows)
     c5 = generate_xdp_chart(xdp_rows)
+    c7 = generate_forecast_chart(fc_rows)
 
     now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     backend_label = "matplotlib PNG+SVG" if HAS_MPL else "pure-Python SVG"
@@ -691,6 +755,14 @@ def main() -> None:
 
     if (CHARTS_DIR / "06_grafana_dashboard.png").exists():
         md.extend(["## 8. Ảnh chụp giao diện Grafana Dashboard thực tế", "", "![Grafana Dashboard](charts/06_grafana_dashboard.png)", ""])
+
+    if fc_rows:
+        md.extend(["## 9. Dự báo tải chu kỳ và đột biến phi tuyến (Holt-Winters + CUSUM vs EWMA)", ""])
+        if c7:
+            md.extend([f"![Holt-Winters Forecast]({c7})", ""])
+
+    if res_rows:
+        md.extend(["## 10. Kiểm chứng HA Leader Election, Lưu trạng thái, Phòng thủ L7 DDoS, mTLS & Helm/Alertmanager", "", format_md_table(res_rows), ""])
 
     summary_path = RES_DIR / "SUMMARY.md"
     summary_path.write_text("\n".join(md), encoding="utf-8")
