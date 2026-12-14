@@ -13,8 +13,8 @@ echo "============================================================"
 
 cleanup() {
     kubectl delete hpa vnf-lb-cpu-hpa -n vnf-system --ignore-not-found >/dev/null 2>&1 || true
-    kubectl set env deployment/vnf-resource-manager -n vnf-system SCALING_MODE=predictive >/dev/null 2>&1 || true
-    kubectl scale deployment vnf-resource-manager -n vnf-system --replicas=1 >/dev/null 2>&1 || true
+    kubectl set env deployment/vnf-resource-manager -n vnf-system SCALING_MODE=seasonal-hybrid >/dev/null 2>&1 || true
+    kubectl scale deployment vnf-resource-manager -n vnf-system --replicas=2 >/dev/null 2>&1 || true
     kubectl wait --for=condition=Available deployment/vnf-resource-manager -n vnf-system --timeout=120s >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
