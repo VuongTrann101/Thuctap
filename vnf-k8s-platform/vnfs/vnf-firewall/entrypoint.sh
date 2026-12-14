@@ -2,11 +2,11 @@
 set -euo pipefail
 
 echo "[vnf-firewall] Waiting for Multus interfaces net1 and net2..."
-for i in $(seq 1 30); do
+for i in $(seq 1 150); do
     if ip link show net1 >/dev/null 2>&1 && ip link show net2 >/dev/null 2>&1; then
         break
     fi
-    sleep 1
+    sleep 0.2
 done
 
 ip link show net1 >/dev/null
@@ -58,6 +58,14 @@ fi
 
 # Allow remaining ICMP replies/control after rate-limit
 iptables -A FORWARD -p icmp -j VNF_ACCEPT
+
+# Anti-flood: rate-limit extreme TCP SYN floods while allowing normal high-RPS HTTP benchmarks
+iptables -X VNF_SYN_GUARD 2>/dev/null || true
+iptables -N VNF_SYN_GUARD
+if iptables -A VNF_SYN_GUARD -m limit --limit 2000/sec --limit-burst 3000 -j RETURN 2>/dev/null; then
+    iptables -A VNF_SYN_GUARD -j VNF_DROP
+    iptables -A FORWARD -p tcp --syn -j VNF_SYN_GUARD
+fi
 
 # Allowed SFC Data Plane services (HTTP 8080, HTTPS/TLS1.3 8443, iperf3 5201, UDP traceroute)
 iptables -A FORWARD -p tcp --dport 8080 -j VNF_ACCEPT
