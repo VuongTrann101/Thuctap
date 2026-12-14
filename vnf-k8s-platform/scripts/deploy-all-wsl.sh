@@ -27,14 +27,67 @@ kubectl apply -f "$BASE_DIR/infra/multus/net-mid.yaml"
 kubectl apply -f "$BASE_DIR/infra/multus/net-core.yaml"
 kubectl apply -f "$BASE_DIR/infra/multus/net-core-pool.yaml"
 
-if ! kubectl get secret vnf-lb-tls -n vnf-system >/dev/null 2>&1; then
-    echo "Generating TLS 1.3 X.509 certificate Secret (vnf-lb-tls)..."
+if ! kubectl get secret vnf-backend-tls -n vnf-system >/dev/null 2>&1 || ! kubectl get secret vnf-lb-tls -n vnf-system >/dev/null 2>&1; then
+    echo "Generating Internal PKI Root CA (vnf-ca) and End-to-End TLS 1.3 / mTLS Secrets..."
     TLS_TMP_DIR=$(mktemp -d)
+
+    # 1. Internal Root CA
     openssl req -x509 -newkey rsa:2048 -nodes \
-        -keyout "$TLS_TMP_DIR/key.pem" -out "$TLS_TMP_DIR/cert.pem" -days 365 \
+        -keyout "$TLS_TMP_DIR/ca.key" -out "$TLS_TMP_DIR/ca.crt" -days 3650 \
+        -subj "/CN=VNF-Internal-Root-CA/O=VNF-K8S-Platform" >/dev/null 2>&1
+
+    # 2. vnf-lb Server Certificate (Edge TLS 1.3 :8443)
+    openssl req -newkey rsa:2048 -nodes \
+        -keyout "$TLS_TMP_DIR/lb.key" -out "$TLS_TMP_DIR/lb.csr" \
         -subj "/CN=vnf-lb.vnf-system.local/O=VNF-K8S-Platform" >/dev/null 2>&1
-    cat "$TLS_TMP_DIR/cert.pem" "$TLS_TMP_DIR/key.pem" > "$TLS_TMP_DIR/vnf-lb.pem"
-    kubectl create secret generic vnf-lb-tls -n vnf-system --from-file=vnf-lb.pem="$TLS_TMP_DIR/vnf-lb.pem"
+    cat > "$TLS_TMP_DIR/lb_ext.cnf" <<EOF
+basicConstraints=CA:FALSE
+keyUsage=digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:vnf-lb.vnf-system.local,DNS:vnf-lb-svc.vnf-system.svc.cluster.local,IP:10.10.3.20
+EOF
+    openssl x509 -req -in "$TLS_TMP_DIR/lb.csr" \
+        -CA "$TLS_TMP_DIR/ca.crt" -CAkey "$TLS_TMP_DIR/ca.key" -CAcreateserial \
+        -out "$TLS_TMP_DIR/lb.crt" -days 365 -extfile "$TLS_TMP_DIR/lb_ext.cnf" >/dev/null 2>&1
+    cat "$TLS_TMP_DIR/lb.crt" "$TLS_TMP_DIR/lb.key" > "$TLS_TMP_DIR/vnf-lb.pem"
+
+    # 3. vnf-lb Client Certificate (mTLS client -> vnf-backend)
+    openssl req -newkey rsa:2048 -nodes \
+        -keyout "$TLS_TMP_DIR/lb-client.key" -out "$TLS_TMP_DIR/lb-client.csr" \
+        -subj "/CN=vnf-lb-mtls-client/O=VNF-K8S-Platform" >/dev/null 2>&1
+    cat > "$TLS_TMP_DIR/client_ext.cnf" <<EOF
+basicConstraints=CA:FALSE
+keyUsage=digitalSignature
+extendedKeyUsage=clientAuth
+EOF
+    openssl x509 -req -in "$TLS_TMP_DIR/lb-client.csr" \
+        -CA "$TLS_TMP_DIR/ca.crt" -CAkey "$TLS_TMP_DIR/ca.key" -CAcreateserial \
+        -out "$TLS_TMP_DIR/lb-client.crt" -days 365 -extfile "$TLS_TMP_DIR/client_ext.cnf" >/dev/null 2>&1
+    cat "$TLS_TMP_DIR/lb-client.crt" "$TLS_TMP_DIR/lb-client.key" > "$TLS_TMP_DIR/lb-client.pem"
+
+    # 4. vnf-backend Server Certificate (mTLS server :8443)
+    openssl req -newkey rsa:2048 -nodes \
+        -keyout "$TLS_TMP_DIR/backend.key" -out "$TLS_TMP_DIR/backend.csr" \
+        -subj "/CN=vnf-backend-svc.vnf-system.svc.cluster.local/O=VNF-K8S-Platform" >/dev/null 2>&1
+    cat > "$TLS_TMP_DIR/be_ext.cnf" <<EOF
+basicConstraints=CA:FALSE
+keyUsage=digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:vnf-backend-svc.vnf-system.svc.cluster.local,DNS:vnf-backend-svc
+EOF
+    openssl x509 -req -in "$TLS_TMP_DIR/backend.csr" \
+        -CA "$TLS_TMP_DIR/ca.crt" -CAkey "$TLS_TMP_DIR/ca.key" -CAcreateserial \
+        -out "$TLS_TMP_DIR/backend.crt" -days 365 -extfile "$TLS_TMP_DIR/be_ext.cnf" >/dev/null 2>&1
+
+    kubectl delete secret vnf-lb-tls vnf-backend-tls -n vnf-system --ignore-not-found >/dev/null 2>&1
+    kubectl create secret generic vnf-lb-tls -n vnf-system \
+        --from-file=vnf-lb.pem="$TLS_TMP_DIR/vnf-lb.pem" \
+        --from-file=lb-client.pem="$TLS_TMP_DIR/lb-client.pem" \
+        --from-file=ca.crt="$TLS_TMP_DIR/ca.crt"
+    kubectl create secret generic vnf-backend-tls -n vnf-system \
+        --from-file=backend.crt="$TLS_TMP_DIR/backend.crt" \
+        --from-file=backend.key="$TLS_TMP_DIR/backend.key" \
+        --from-file=ca.crt="$TLS_TMP_DIR/ca.crt"
     rm -rf "$TLS_TMP_DIR"
 fi
 
@@ -45,9 +98,10 @@ kubectl apply -f "$BASE_DIR/vnfs/vnf-router/deployment.yaml"
 kubectl apply -f "$BASE_DIR/vnfs/vnf-firewall/deployment.yaml"
 kubectl apply -f "$BASE_DIR/vnfs/traffic-client/pod.yaml"
 
-echo "[Step 6/7] Deploying Prometheus & Grafana monitoring stack..."
+echo "[Step 6/7] Deploying Prometheus, Alertmanager & Grafana monitoring stack..."
 kubectl apply -f "$BASE_DIR/monitoring/prometheus-rbac.yaml"
 kubectl apply -f "$BASE_DIR/monitoring/prometheus-config.yaml"
+kubectl apply -f "$BASE_DIR/monitoring/alertmanager.yaml"
 kubectl apply -f "$BASE_DIR/monitoring/prometheus-deployment.yaml"
 kubectl apply -f "$BASE_DIR/monitoring/grafana-provisioning.yaml"
 kubectl apply -f "$BASE_DIR/monitoring/grafana-deployment.yaml"
@@ -72,5 +126,6 @@ echo " DEPLOYMENT COMPLETE!"
 echo "============================================================"
 kubectl get pods -A -o wide
 echo ""
-echo "Prometheus UI : http://localhost:30090"
-echo "Grafana UI    : http://localhost:30300 (admin / admin123)"
+echo "Prometheus UI   : http://localhost:30090"
+echo "Alertmanager UI : http://localhost:30093"
+echo "Grafana UI      : http://localhost:30300 (admin / admin123)"
