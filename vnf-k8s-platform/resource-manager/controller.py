@@ -200,13 +200,13 @@ class HoltWintersCusumForecaster:
             non_linear_boost = max(0.0, slope * (h * dt) + 0.5 * max(0.0, accel) * ((h * dt) ** 2) * 0.20)
 
         ewma_pred = max(0.0, self.ewma + max(0.0, slope) * (h * dt))
-        if y > 0:
+        if y >= 1.0:
             ewma_pred = min(max(y * 2.5, SCALE_OUT_RPS), ewma_pred)
             hw_hybrid = max(hw_pred, y + non_linear_boost) if spike_detected else hw_pred
             hw_hybrid = min(max(y * 3.0, SCALE_OUT_RPS * 2.0), hw_hybrid)
         else:
             ewma_pred = 0.0
-            hw_hybrid = max(0.0, hw_pred)
+            hw_hybrid = 0.0
 
         self.prev_rps = y
         self.prev_slope = slope
