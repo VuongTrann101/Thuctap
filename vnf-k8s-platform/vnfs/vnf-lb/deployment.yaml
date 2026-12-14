@@ -21,6 +21,7 @@ spec:
         prometheus.io/scrape: "true"
         prometheus.io/port: "8404"
     spec:
+      terminationGracePeriodSeconds: 1
       containers:
         - name: haproxy
           image: vnf-lb:1.0
@@ -40,8 +41,9 @@ spec:
             httpGet:
               path: /metrics
               port: 8404
-            initialDelaySeconds: 2
-            periodSeconds: 3
+            initialDelaySeconds: 1
+            periodSeconds: 1
+            failureThreshold: 2
           resources:
             requests:
               cpu: "50m"
