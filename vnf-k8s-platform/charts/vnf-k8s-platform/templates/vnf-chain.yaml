@@ -1,0 +1,170 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vnf-firewall-sa
+  namespace: {{ .Values.namespaces.vnf }}
+  labels:
+    {{- include "vnf.labels" . | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vnf-firewall
+  namespace: {{ .Values.namespaces.vnf }}
+  labels:
+    app: vnf-firewall
+    {{- include "vnf.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: vnf-firewall
+  template:
+    metadata:
+      labels:
+        app: vnf-firewall
+      annotations:
+        k8s.v1.cni.cncf.io/networks: '[{"name":"net-access","ips":["10.10.1.10/24"]},{"name":"net-mid","ips":["10.10.2.10/24"]}]'
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9101"
+    spec:
+      serviceAccountName: vnf-firewall-sa
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: firewall
+          image: {{ .Values.vnfImages.firewall }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: QOS_RATE_MBIT
+              value: {{ .Values.firewall.qosRateMbit | quote }}
+            - name: SOAR_BAN_TTL_SEC
+              value: {{ .Values.firewall.soarBanTtlSec | quote }}
+            - name: SOAR_STATE_CONFIGMAP
+              value: "soar-state"
+            - name: TARGET_NAMESPACE
+              value: {{ .Values.namespaces.vnf | quote }}
+          securityContext:
+            capabilities:
+              add: ["NET_ADMIN", "NET_RAW"]
+          ports:
+            - containerPort: 9101
+              name: metrics
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vnf-router
+  namespace: {{ .Values.namespaces.vnf }}
+  labels:
+    app: vnf-router
+    {{- include "vnf.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: vnf-router
+  template:
+    metadata:
+      labels:
+        app: vnf-router
+      annotations:
+        k8s.v1.cni.cncf.io/networks: '[{"name":"net-mid","ips":["10.10.2.20/24"]},{"name":"net-core","ips":["10.10.3.20/24"]}]'
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9102"
+    spec:
+      serviceAccountName: vnf-router-sa
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: router
+          image: {{ .Values.vnfImages.router }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            capabilities:
+              add: ["NET_ADMIN", "NET_RAW"]
+          ports:
+            - containerPort: 9102
+              name: metrics
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vnf-lb
+  namespace: {{ .Values.namespaces.vnf }}
+  labels:
+    app: vnf-lb
+    {{- include "vnf.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.lb.minReplicas }}
+  selector:
+    matchLabels:
+      app: vnf-lb
+  template:
+    metadata:
+      labels:
+        app: vnf-lb
+      annotations:
+        k8s.v1.cni.cncf.io/networks: "net-core-pool"
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8404"
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: haproxy
+          image: {{ .Values.vnfImages.lb }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: http
+            - containerPort: 8443
+              name: https
+            - containerPort: 8404
+              name: metrics
+          volumeMounts:
+            - name: tls-certs
+              mountPath: /etc/haproxy/certs
+              readOnly: true
+      volumes:
+        - name: tls-certs
+          secret:
+            secretName: vnf-lb-tls
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vnf-backend
+  namespace: {{ .Values.namespaces.vnf }}
+  labels:
+    app: vnf-backend
+    {{- include "vnf.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.backend.minReplicas }}
+  selector:
+    matchLabels:
+      app: vnf-backend
+  template:
+    metadata:
+      labels:
+        app: vnf-backend
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: nginx
+          image: {{ .Values.vnfImages.backend }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8443
+              name: https-mtls
+            - containerPort: 80
+              name: health
+          volumeMounts:
+            - name: backend-tls
+              mountPath: /etc/nginx/certs
+              readOnly: true
+      volumes:
+        - name: backend-tls
+          secret:
+            secretName: vnf-backend-tls

@@ -1,0 +1,16 @@
+apiVersion: v2
+name: vnf-k8s-platform
+description: Cloud-Native VNF Service Function Chaining, HA MAPE-K Resource Manager (Holt-Winters + CUSUM), End-to-End mTLS, and Observability Stack for Kubernetes (k3s + Multus CNI)
+type: application
+version: 2.0.0
+appVersion: "2.0.0"
+keywords:
+  - nfv
+  - cnf
+  - multus
+  - mape-k
+  - holt-winters
+  - mtls
+  - haproxy
+maintainers:
+  - name: Vuong Tran

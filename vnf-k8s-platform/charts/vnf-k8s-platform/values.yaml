@@ -1,0 +1,49 @@
+namespaces:
+  vnf: vnf-system
+  monitoring: monitoring
+
+quota:
+  requestsCpu: "3"
+  limitsCpu: "6"
+  requestsMemory: "2Gi"
+  limitsMemory: "4Gi"
+  pods: "30"
+
+vnfImages:
+  firewall: "vnf-firewall:1.0"
+  router: "vnf-router:1.0"
+  lb: "vnf-lb:1.0"
+  backend: "nginx:1.27-alpine"
+  tools: "vnf-tools:1.0"
+  resourceManager: "vnf-resource-manager:1.0"
+
+firewall:
+  qosRateMbit: "0"
+  soarBanTtlSec: "300"
+
+lb:
+  minReplicas: 1
+  maxReplicas: 3
+  targetRpsPerPod: 400
+
+backend:
+  minReplicas: 1
+  maxReplicas: 4
+  targetRpsPerPod: 200
+  mtlsEnabled: true
+
+resourceManager:
+  replicas: 2
+  scalingMode: "seasonal-hybrid"
+  seasonPeriod: 12
+  pollIntervalSec: 5
+  scaleOutRps: 30
+  scaleInRps: 10
+  cooldownSec: 25
+  leaseDurationSec: 10
+
+monitoring:
+  prometheusStorage: "512Mi"
+  prometheusNodePort: 30090
+  alertmanagerNodePort: 30093
+  grafanaNodePort: 30300

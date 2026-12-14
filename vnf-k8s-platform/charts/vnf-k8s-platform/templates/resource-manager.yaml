@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vnf-resource-manager
+  namespace: {{ .Values.namespaces.vnf }}
+  labels:
+    app: vnf-resource-manager
+    {{- include "vnf.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.resourceManager.replicas }}
+  selector:
+    matchLabels:
+      app: vnf-resource-manager
+  template:
+    metadata:
+      labels:
+        app: vnf-resource-manager
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9105"
+    spec:
+      serviceAccountName: vnf-resource-manager
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: controller
+          image: {{ .Values.vnfImages.resourceManager }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: SCALING_MODE
+              value: {{ .Values.resourceManager.scalingMode | quote }}
+            - name: SEASON_PERIOD
+              value: {{ .Values.resourceManager.seasonPeriod | quote }}
+            - name: LEASE_DURATION_SEC
+              value: {{ .Values.resourceManager.leaseDurationSec | quote }}
+            - name: MAX_LB_REPLICAS
+              value: {{ .Values.lb.maxReplicas | quote }}
+            - name: MAX_BACKEND_REPLICAS
+              value: {{ .Values.backend.maxReplicas | quote }}
+            - name: LB_TARGET_RPS_PER_POD
+              value: {{ .Values.lb.targetRpsPerPod | quote }}
+            - name: BACKEND_TARGET_RPS_PER_POD
+              value: {{ .Values.backend.targetRpsPerPod | quote }}
+          ports:
+            - containerPort: 9105
+              name: metrics
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: vnf-resource-manager-pdb
+  namespace: {{ .Values.namespaces.vnf }}
+  labels:
+    {{- include "vnf.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: vnf-resource-manager
