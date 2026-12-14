@@ -29,10 +29,25 @@ echo "=================================================================="
 echo " 10. BENCHMARKING HA STATE PERSISTENCE, FORECASTING, L7 DDoS & mTLS"
 echo "=================================================================="
 
-kubectl scale deployment vnf-lb vnf-backend -n vnf-system --replicas=1 >/dev/null
-kubectl wait --for=condition=Available deployment/vnf-lb deployment/vnf-backend -n vnf-system --timeout=120s >/dev/null
-kubectl wait --for=condition=Ready pod --all -n vnf-system --timeout=120s >/dev/null
-kubectl wait --for=condition=Ready pod --all -n monitoring --timeout=120s >/dev/null
+wait_single_lb_ready() {
+    kubectl scale deployment vnf-lb vnf-backend -n vnf-system --replicas=1 >/dev/null
+    for _ in $(seq 1 60); do
+        local lb_cnt be_cnt
+        lb_cnt=$(kubectl get pods -n vnf-system -l app=vnf-lb --no-headers 2>/dev/null | wc -l)
+        be_cnt=$(kubectl get pods -n vnf-system -l app=vnf-backend --no-headers 2>/dev/null | wc -l)
+        if [ "${lb_cnt:-0}" -eq 1 ] && [ "${be_cnt:-0}" -eq 1 ]; then
+            break
+        fi
+        sleep 0.5
+    done
+    kubectl rollout status deployment/vnf-lb deployment/vnf-backend deployment/vnf-firewall deployment/vnf-router -n vnf-system --timeout=120s >/dev/null
+    kubectl wait --for=condition=Ready pod/traffic-client -n vnf-system --timeout=60s >/dev/null
+    kubectl rollout status deployment/prometheus deployment/alertmanager deployment/grafana -n monitoring --timeout=120s >/dev/null
+    # Allow vnf-router exporter (2s loop) to sync the surviving vnf-lb Multus IP
+    sleep 4
+}
+
+wait_single_lb_ready
 
 echo "test_case,target_component,metric_or_detail,measured_value,expected_criterion,status" > "$OUT_CSV"
 
@@ -45,7 +60,7 @@ LB_POD=$(kubectl get pod -n vnf-system -l app=vnf-lb -o jsonpath='{.items[0].met
 # Without client cert -> Nginx ssl_verify_client on must reject (HTTP 400)
 NO_CERT_CODE=$(kubectl exec -n vnf-system "$LB_POD" -- curl -sk -o /dev/null -w "%{http_code}" --max-time 4 https://vnf-backend-svc.vnf-system.svc.cluster.local:8443/ || echo "000")
 # Through full SFC -> must succeed with X-Backend-TLS: TLSv1.3-mTLS
-E2E_HDR=$(kubectl exec -n vnf-system traffic-client -- curl -skD - -o /dev/null --tlsv1.3 --max-time 5 https://10.10.3.20:8443/ | tr -d '\r')
+E2E_HDR=$(kubectl exec -n vnf-system traffic-client -- curl -skD - -o /dev/null --retry 3 --retry-delay 1 --tlsv1.3 --max-time 5 https://10.10.3.20:8443/ | tr -d '\r')
 MTLS_VAL=$(echo "$E2E_HDR" | awk -F': ' 'tolower($1)=="x-backend-tls"{print $2; exit}')
 
 echo "Direct without client cert: HTTP $NO_CERT_CODE | E2E header X-Backend-TLS: ${MTLS_VAL:-missing}"
@@ -117,9 +132,16 @@ echo ""
 echo "[4/7] Verifying Resource Manager 2-Replica HA Lease Failover & ConfigMap State..."
 kubectl scale deployment vnf-resource-manager -n vnf-system --replicas=2 >/dev/null
 kubectl rollout status deployment/vnf-resource-manager -n vnf-system --timeout=90s >/dev/null
-sleep 4
 
-OLD_LEADER=$(kubectl get lease vnf-resource-manager-leader -n vnf-system -o jsonpath='{.spec.holderIdentity}')
+OLD_LEADER=""
+for _ in $(seq 1 20); do
+    OLD_LEADER=$(kubectl get lease vnf-resource-manager-leader -n vnf-system -o jsonpath='{.spec.holderIdentity}' 2>/dev/null || echo "")
+    if [ -n "$OLD_LEADER" ] && kubectl get pod "$OLD_LEADER" -n vnf-system >/dev/null 2>&1; then
+        break
+    fi
+    OLD_LEADER=""
+    sleep 1
+done
 echo "Current Leader holding Lease: $OLD_LEADER"
 if [ -z "$OLD_LEADER" ]; then
     echo "ERROR: No holderIdentity found on Lease vnf-resource-manager-leader!"
@@ -171,6 +193,7 @@ echo "holt_winters_cusum_forecast,vnf-resource-manager,mae_ewma_vs_hw_cusum,EWMA
 # ------------------------------------------------------------------
 echo ""
 echo "[6/7] Testing L7 Botnet Signatures, Distributed Multi-IP Flood & Slowloris Defense on vnf-lb..."
+wait_single_lb_ready
 BAD_UA_CODE=$(kubectl exec -n vnf-system traffic-client -- curl -s -o /dev/null -w "%{http_code}" -A "botnet-masscan/1.0" --max-time 3 http://10.10.3.20:8080/)
 EXPLOIT_CODE=$(kubectl exec -n vnf-system traffic-client -- curl -s -o /dev/null -w "%{http_code}" --path-as-is --max-time 3 "http://10.10.3.20:8080/../.env")
 echo "Botnet UA HTTP=$BAD_UA_CODE | Exploit Path HTTP=$EXPLOIT_CODE"
