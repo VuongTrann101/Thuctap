@@ -7,13 +7,31 @@ data:
   default.conf: |
     server {
         listen 80 default_server;
+        location /healthz {
+            default_type text/plain;
+            return 200 "OK\n";
+        }
         location / {
             default_type text/plain;
+            return 426 "mTLS Required on port 8443\n";
+        }
+    }
+    server {
+        listen 8443 ssl default_server;
+        ssl_certificate /etc/nginx/certs/backend.crt;
+        ssl_certificate_key /etc/nginx/certs/backend.key;
+        ssl_client_certificate /etc/nginx/certs/ca.crt;
+        ssl_verify_client on;
+        ssl_protocols TLSv1.3;
+
+        location / {
+            default_type text/plain;
+            add_header X-Backend-TLS "$ssl_protocol-mTLS" always;
             return 200 "Hello from VNF Backend: $hostname\n";
         }
         location /healthz {
             default_type text/plain;
-            return 200 "OK\n";
+            return 200 "OK-mTLS\n";
         }
     }
 ---
@@ -36,23 +54,30 @@ spec:
         app: vnf-backend
         vnf-role: application
     spec:
+      terminationGracePeriodSeconds: 1
       containers:
         - name: nginx
           image: nginx:1.27-alpine
           imagePullPolicy: IfNotPresent
           ports:
+            - containerPort: 8443
+              name: https-mtls
             - containerPort: 80
-              name: http
+              name: health
           volumeMounts:
             - name: nginx-cfg
               mountPath: /etc/nginx/conf.d/default.conf
               subPath: default.conf
+            - name: backend-tls
+              mountPath: /etc/nginx/certs
+              readOnly: true
           readinessProbe:
             httpGet:
               path: /healthz
               port: 80
-            initialDelaySeconds: 2
-            periodSeconds: 3
+            initialDelaySeconds: 1
+            periodSeconds: 1
+            failureThreshold: 2
           resources:
             requests:
               cpu: "30m"
@@ -64,6 +89,9 @@ spec:
         - name: nginx-cfg
           configMap:
             name: vnf-backend-nginx-cfg
+        - name: backend-tls
+          secret:
+            secretName: vnf-backend-tls
 ---
 apiVersion: v1
 kind: Service
@@ -76,6 +104,9 @@ spec:
   selector:
     app: vnf-backend
   ports:
+    - name: https-mtls
+      port: 8443
+      targetPort: 8443
     - name: http
       port: 80
       targetPort: 80
@@ -105,6 +136,7 @@ spec:
           {"name": "net-core", "ips": ["10.10.3.100/24"]}
         ]'
     spec:
+      terminationGracePeriodSeconds: 1
       containers:
         - name: iperf3
           image: vnf-tools:1.0
@@ -116,7 +148,7 @@ spec:
             - /bin/bash
             - -c
             - |
-              for i in $(seq 1 30); do ip link show net1 >/dev/null 2>&1 && break; sleep 1; done
+              for i in $(seq 1 150); do ip link show net1 >/dev/null 2>&1 && break; sleep 0.2; done
               ip route replace 10.10.1.0/24 via 10.10.3.20 dev net1
               ip route replace 10.10.2.0/24 via 10.10.3.20 dev net1
               exec iperf3 -s
