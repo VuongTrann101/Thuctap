@@ -11,6 +11,7 @@ RUN apk add --no-cache \
     iproute2 \
     openssl \
     bind-tools \
-    iputils
+    iputils \
+    python3
 
 CMD ["sleep", "infinity"]
