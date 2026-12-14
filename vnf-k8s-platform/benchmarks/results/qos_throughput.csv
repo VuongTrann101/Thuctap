@@ -1,4 +1,4 @@
 mode,configured_limit_mbps,measured_sender_mbps,measured_receiver_mbps,retransmits
-baseline_unlimited,unlimited,6182.24,6182.24,2924
-tc_tbf_50mbit,50,49.54,47.81,12
-tc_tbf_10mbit,10,9.83,9.52,22
+baseline_unlimited,unlimited,6985.25,6985.30,495
+tc_tbf_50mbit,50,49.15,47.81,12
+tc_tbf_10mbit,10,9.83,9.52,21

@@ -1,2 +1,2 @@
 cluster_nodes,failed_worker,failover_worker,eviction_toleration_sec,failover_seconds,status
-3 (1 server + 2 workers),k3d-vnf-3node-agent-0,k3d-vnf-3node-agent-1,8,24.51,RECOVERED
+3 (1 server + 2 workers),k3d-vnf-3node-agent-0,k3d-vnf-3node-agent-1,8,25.79,RECOVERED

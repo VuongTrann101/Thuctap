@@ -1,3 +1,3 @@
 engine,blocked_port23,blocked_blacklist,measured_mbps,retransmits,host_cpu_pct,status
-iptables,BLOCKED,BLOCKED,32640.47,0,100.24,VERIFIED
-ebpf_xdp,BLOCKED,BLOCKED,20728.32,0,100.04,VERIFIED
+iptables,BLOCKED,BLOCKED,33057.60,0,99.88,VERIFIED
+ebpf_xdp,BLOCKED,BLOCKED,21721.47,6923,99.03,VERIFIED
