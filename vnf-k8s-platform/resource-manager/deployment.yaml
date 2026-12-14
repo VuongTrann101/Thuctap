@@ -7,7 +7,7 @@ metadata:
     app: vnf-resource-manager
     vnf-role: mano-controller
 spec:
-  replicas: 1
+  replicas: 2
   selector:
     matchLabels:
       app: vnf-resource-manager
@@ -21,12 +21,22 @@ spec:
         prometheus.io/port: "9105"
     spec:
       serviceAccountName: vnf-resource-manager
-      terminationGracePeriodSeconds: 5
+      terminationGracePeriodSeconds: 2
       containers:
         - name: controller
           image: vnf-resource-manager:1.0
           imagePullPolicy: IfNotPresent
           env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: LEASE_NAME
+              value: "vnf-resource-manager-leader"
+            - name: LEASE_DURATION_SEC
+              value: "10"
+            - name: STATE_CONFIGMAP
+              value: "vnf-rm-state"
             - name: PROMETHEUS_URL
               value: "http://prometheus-svc.monitoring.svc.cluster.local:9090"
             - name: TARGET_NAMESPACE
@@ -58,7 +68,9 @@ spec:
             - name: COOLDOWN_SEC
               value: "25"
             - name: SCALING_MODE
-              value: "predictive"
+              value: "seasonal-hybrid"
+            - name: SEASON_PERIOD
+              value: "12"
             - name: PREDICT_HORIZON_SEC
               value: "10"
             - name: LB_TARGET_RPS_PER_POD
@@ -72,8 +84,8 @@ spec:
             httpGet:
               path: /metrics
               port: 9105
-            initialDelaySeconds: 2
-            periodSeconds: 5
+            initialDelaySeconds: 1
+            periodSeconds: 2
           resources:
             requests:
               cpu: "30m"
@@ -81,3 +93,14 @@ spec:
             limits:
               cpu: "150m"
               memory: "96Mi"
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: vnf-resource-manager-pdb
+  namespace: vnf-system
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: vnf-resource-manager
