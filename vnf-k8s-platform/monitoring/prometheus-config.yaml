@@ -9,6 +9,11 @@ data:
       scrape_interval: 5s
       evaluation_interval: 5s
 
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets: ['alertmanager-svc.monitoring.svc.cluster.local:9093']
+
     rule_files:
       - /etc/prometheus/alerts.yml
 
@@ -100,3 +105,10 @@ data:
               severity: critical
             annotations:
               summary: "One or more monitored VNF pods are down"
+          - alert: VNFNonLinearTrafficSpike
+            expr: max(vnf_rm_spike_detected) > 0
+            for: 5s
+            labels:
+              severity: warning
+            annotations:
+              summary: "Holt-Winters + CUSUM detected a non-linear traffic spike"
