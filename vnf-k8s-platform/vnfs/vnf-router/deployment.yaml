@@ -57,6 +57,7 @@ spec:
         prometheus.io/port: "9102"
     spec:
       serviceAccountName: vnf-router-sa
+      terminationGracePeriodSeconds: 1
       containers:
         - name: router
           image: vnf-router:1.0
@@ -71,8 +72,9 @@ spec:
             httpGet:
               path: /metrics
               port: 9102
-            initialDelaySeconds: 2
-            periodSeconds: 3
+            initialDelaySeconds: 1
+            periodSeconds: 1
+            failureThreshold: 2
           resources:
             requests:
               cpu: "50m"

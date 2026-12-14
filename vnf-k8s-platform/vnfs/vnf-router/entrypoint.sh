@@ -2,11 +2,11 @@
 set -euo pipefail
 
 echo "[vnf-router] Waiting for Multus interfaces net1 and net2..."
-for i in $(seq 1 30); do
+for i in $(seq 1 150); do
     if ip link show net1 >/dev/null 2>&1 && ip link show net2 >/dev/null 2>&1; then
         break
     fi
-    sleep 1
+    sleep 0.2
 done
 
 ip link show net1 >/dev/null
