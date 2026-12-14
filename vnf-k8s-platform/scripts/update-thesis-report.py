@@ -238,25 +238,34 @@ def rewrite_natural_prose(doc) -> None:
             "qua ServiceAccount vnf-router-sa để đọc động các địa chỉ IP Multus (dải net-core-pool 10.10.3.30–90) của từng Pod vnf-lb đang Ready, "
             "giúp toàn bộ luồng dữ liệu HTTP/HTTPS đi trọn vẹn 100% trên Data Plane Multus và tự thích ứng khi số bản sao thay đổi."
         ),
+        "Ở tầng cân bằng tải và bảo mật": (
+            "Ở tầng cân bằng tải và bảo mật đầu cuối, kịch bản triển khai khởi tạo một CA nội bộ (vnf-ca) để cấp chứng chỉ TLS 1.3 "
+            "cho cả hai chặng: chặng biên tại vnf-lb (vnf-lb-tls) và chặng xác thực hai chiều mTLS từ vnf-lb vào cổng 8443 của "
+            "vnf-backend (vnf-backend-tls với ssl_verify_client on). Đồng thời, haproxy.cfg sử dụng Stick-Tables để chặn chữ ký botnet, "
+            "giới hạn lũ HTTP phân tán nhiều IP giả mạo X-Forwarded-For (HTTP 429) và cắt sớm kết nối Slowloris."
+        ),
         "Trong Dockerfile của vnf-lb": (
-            "Ở tầng cân bằng tải và bảo mật, chứng chỉ X.509 RSA 2048-bit phục vụ TLS 1.3 được tạo tự động khi triển khai "
-            "và lưu trong Kubernetes Secret mang tên vnf-lb-tls, sau đó mount chỉ đọc vào thư mục /etc/haproxy/certs của Pod vnf-lb. "
-            "Cách làm này cho phép thay mới chứng chỉ độc lập mà không cần build lại image. Tệp haproxy.cfg mở cổng 8080 (HTTP), "
-            "cổng 8443 bắt buộc ssl-min-ver TLSv1.3, và cổng 8404/metrics phục vụ Prometheus thu thập lưu lượng."
+            "Ở tầng cân bằng tải và bảo mật đầu cuối, kịch bản triển khai khởi tạo một CA nội bộ (vnf-ca) để cấp chứng chỉ TLS 1.3 "
+            "cho cả hai chặng: chặng biên tại vnf-lb (vnf-lb-tls) và chặng xác thực hai chiều mTLS từ vnf-lb vào cổng 8443 của "
+            "vnf-backend (vnf-backend-tls với ssl_verify_client on). Đồng thời, haproxy.cfg sử dụng Stick-Tables để chặn chữ ký botnet, "
+            "giới hạn lũ HTTP phân tán nhiều IP giả mạo X-Forwarded-For (HTTP 429) và cắt sớm kết nối Slowloris."
+        ),
+        "Hệ thống giám sát đặt trong namespace monitoring": (
+            "Hệ thống giám sát đặt trong namespace monitoring với chu kỳ thu thập 5 giây (scrape_interval: 5s), lưu trữ bền vững "
+            "trên PersistentVolumeClaim (local-path 512 MiB). Prometheus nạp 5 luật cảnh báo tự động kết nối trực tiếp tới Alertmanager "
+            "(cổng NodePort 30093) để phân tuyến sự cố theo mức độ nghiêm trọng, đồng thời cung cấp dữ liệu cho Grafana Dashboard (NodePort 30300)."
         ),
         "Hệ thống giám sát được đặt trong namespace monitoring": (
-            "Hệ thống giám sát đặt trong namespace monitoring với chu kỳ thu thập 5 giây (scrape_interval: 5s), thời gian lưu trữ 24 giờ "
-            "trên ổ đĩa bền vững PersistentVolumeClaim (local-path 512 MiB) để không mất dữ liệu lịch sử khi khởi động lại Pod. "
-            "Prometheus tích hợp sẵn 4 luật cảnh báo tự động (VNFFirewallUnderAttack, VNFFirewallAutoBanTriggered, VNFHighRequestRate, VNFPodNotReady), "
-            "tự động thu thập chỉ số các VNF và cAdvisor của namespace vnf-system. Grafana (cổng NodePort 30300) tự động nạp nguồn dữ liệu "
-            "Prometheus và bảng điều khiển 8 biểu đồ."
+            "Hệ thống giám sát đặt trong namespace monitoring với chu kỳ thu thập 5 giây (scrape_interval: 5s), lưu trữ bền vững "
+            "trên PersistentVolumeClaim (local-path 512 MiB). Prometheus nạp 5 luật cảnh báo tự động kết nối trực tiếp tới Alertmanager "
+            "(cổng NodePort 30093) để phân tuyến sự cố theo mức độ nghiêm trọng, đồng thời cung cấp dữ liệu cho Grafana Dashboard (NodePort 30300)."
         ),
         "Bộ điều khiển vnf-resource-manager": (
-            "Bộ điều khiển vnf-resource-manager (resource-manager/controller.py) được viết bằng thư viện chuẩn Python 3.11 "
-            "(tiêu thụ dưới 35 MiB RAM) với quyền RBAC tối thiểu trong namespace vnf-system. Hệ thống kết hợp dự báo EWMA với tốc độ "
-            "tăng trưởng lưu lượng (PREDICT_HORIZON_SEC=10), đồng thời tách tỷ lệ mở rộng độc lập giữa hai tầng: vnf-lb "
-            "(LB_TARGET_RPS_PER_POD=400, tối đa 3 bản sao) và vnf-backend (BACKEND_TARGET_RPS_PER_POD=200, tối đa 4 bản sao). "
-            "Ngoài ra, controller.py xử lý tín hiệu SIGTERM/SIGINT kết hợp terminationGracePeriodSeconds: 5 để Pod tắt gọn dưới 1 giây."
+            "Bộ điều khiển vnf-resource-manager (resource-manager/controller.py) chạy ở chế độ sẵn sàng cao 2 bản sao (Active-Standby) "
+            "sử dụng Kubernetes Lease Leader Election và đồng bộ trạng thái mô hình vào ConfigMap vnf-rm-state để không mất dữ liệu khi "
+            "chuyển đổi dự phòng. Bên cạnh dự báo EWMA tuyến tính, bộ điều khiển tích hợp chế độ seasonal-hybrid kết hợp Holt-Winters "
+            "(bám sát mẫu tải chu kỳ) với bộ phát hiện tích lũy CUSUM cho đột biến phi tuyến, đồng thời tách ngưỡng co giãn độc lập giữa "
+            "vnf-lb (400 RPS/Pod, tối đa 3 bản sao) và vnf-backend (200 RPS/Pod, tối đa 4 bản sao)."
         ),
         "Ghi chú tiến độ:": (
             "Để đảm bảo tính khách quan và khả năng tái lập, toàn bộ kịch bản kiểm thử (benchmarks/01..05) được chạy tự động "
@@ -281,6 +290,7 @@ def update_experiment_tables(doc) -> None:
     xdp_rows = read_csv_dicts(RES_DIR / "xdp_vs_iptables.csv")
     mn_rows = read_csv_dicts(RES_DIR / "multinode_failover.csv")
     sec_rows = read_csv_dicts(RES_DIR / "security_mitigation.csv")
+    res_rows = read_csv_dicts(RES_DIR / "resilience_l7_security.csv")
 
     # 1. Update Kịch bản 1 text & Table 3
     p_kb1 = find_paragraph(doc, "Sử dụng kịch bản 01-verify-sfc.sh")
@@ -546,6 +556,54 @@ def update_experiment_tables(doc) -> None:
                 for ci, val in enumerate(mn_table_rows[0]):
                     set_cell_text(t10.rows[1].cells[ci], val, 12.0)
 
+    # Insert/Update Section 3.6.9 (HA State Persistence, Holt-Winters+CUSUM, L7 DDoS, mTLS, Alertmanager & Helm)
+    if p_ch4 is not None and res_rows:
+        intro_369 = (
+            "Kịch bản 10-bench-resilience-l7-security.sh kiểm chứng tổng hợp các nâng cấp về độ tin cậy và bảo mật vận hành: "
+            "(1) Xác thực hai chiều mTLS TLS 1.3 giữa vnf-lb và vnf-backend; (2) Khôi phục tức thì danh sách chặn Mini-SOAR từ ConfigMap "
+            "soar-state sau khi xóa nóng vnf-firewall cùng cơ chế tự gỡ chặn khi hết hạn TTL; (3) Chuyển đổi dự phòng Lease HA giữa 2 bản sao "
+            "vnf-resource-manager không mất trạng thái mô hình; (4) Đối sánh dự báo tải chu kỳ và đột biến phi tuyến bằng Holt-Winters + CUSUM "
+            "so với EWMA; (5) Chặn tấn công L7 phân tán nhiều IP giả mạo, chữ ký botnet và Slowloris trên HAProxy; (6) Liên kết Prometheus – "
+            "Alertmanager và kiểm định đóng gói Helm Chart."
+        )
+        p_369 = find_paragraph(doc, "3.6.9.")
+        res_headers = ["Hạng mục kiểm chứng", "Thành phần", "Kết quả đo thực tế", "Trạng thái"]
+        res_table_rows = [
+            [r["test_case"], r["target_component"], r["measured_value"], r["status"]]
+            for r in res_rows
+        ]
+        if p_369 is None:
+            h3_9 = insert_paragraph_before(
+                p_ch4,
+                "3.6.9. Kịch bản 9: Kiểm chứng HA, lưu trạng thái, dự báo Holt-Winters, phòng thủ L7 DDoS và mTLS đầu cuối",
+                style="Heading 3",
+            )
+            p_d9 = insert_paragraph_after(h3_9, intro_369, style="Normal")
+            p_c11 = insert_paragraph_after(
+                p_d9,
+                "Bảng 3.11. Kết quả kiểm chứng độ tin cậy HA, dự báo Holt-Winters + CUSUM, phòng thủ L7 và mTLS đầu cuối",
+                style="Normal",
+            )
+            set_paragraph_text(
+                p_c11,
+                "Bảng 3.11. Kết quả kiểm chứng độ tin cậy HA, dự báo Holt-Winters + CUSUM, phòng thủ L7 và mTLS đầu cuối",
+                size_pt=12.0,
+                bold=True,
+            )
+            insert_table_after(doc, p_c11, res_headers, res_table_rows)
+        else:
+            next_el = p_369._element.getnext()
+            if next_el is not None and next_el.tag.endswith("}p"):
+                p_d9 = docx.text.paragraph.Paragraph(next_el, p_369._parent)
+                set_paragraph_text(p_d9, intro_369, size_pt=13.0)
+            t11 = find_table_after_paragraph(doc, "Bảng 3.11.")
+            if t11 is not None:
+                while len(t11.rows) < 1 + len(res_table_rows):
+                    t11.add_row()
+                for ri, rvals in enumerate(res_table_rows, start=1):
+                    for ci, val in enumerate(rvals):
+                        set_cell_text(t11.rows[ri].cells[ci], val, 12.0)
+
 
 def insert_all_figures(doc) -> None:
     if len(doc.tables) > 2:
@@ -600,6 +658,13 @@ def insert_all_figures(doc) -> None:
             "Hình 3.8.", "Hình 3.8. Ảnh chụp giao diện giám sát thực tế Grafana Dashboard trên cụm k3s",
         )
 
+    t11 = find_table_after_paragraph(doc, "Bảng 3.11.")
+    if t11 is not None and (CHARTS_DIR / "07_forecast_holt_winters.png").exists():
+        upsert_figure_after(
+            doc, t11._tbl, CHARTS_DIR / "07_forecast_holt_winters.png",
+            "Hình 3.9.", "Hình 3.9. Đối sánh dự báo tải chu kỳ và đột biến phi tuyến giữa Holt-Winters + CUSUM và EWMA",
+        )
+
 
 def upgrade_chapter_4(doc) -> None:
     p_41_intro = find_paragraph(doc, "Tính đến giai đoạn hiện tại")
@@ -638,7 +703,9 @@ def upgrade_chapter_4(doc) -> None:
         "− Phạm vi thực nghiệm đơn node:": "− Mạng Data Plane đa node chuẩn viễn thông: Cụm 3 node hiện đã được kiểm chứng khả năng chịu lỗi mất Worker Node trên k3d (Kịch bản 3.6.8); tuy nhiên, để nối chuỗi Multus L2 xuyên qua nhiều máy vật lý vẫn cần chuyển plugin bridge sang macvlan trên card mạng chung eth1 hoặc dùng VXLAN/OVN-Kubernetes.",
         "− Chặng định tuyến tới vnf-lb:": "− Khả năng mở rộng L7 nâng cao: Luồng L7 giữa vnf-router và các bản sao vnf-lb đã đi hoàn toàn qua dải IP Multus net-core-pool nhờ đồng bộ API động kết hợp reload mượt HAProxy; ở quy mô lớn hơn có thể thay thế bằng định tuyến BGP/ECMP.",
         "− Quyền privileged trên vnf-firewall": "− Hạ tầng bảo mật container: Nhờ chuyển các tham số hạt nhân (ip_forward, rp_filter) sang CNI tuning plugin trong Multus, toàn bộ Pod trong cụm đã loại bỏ hoàn toàn chế độ privileged: true và chỉ giữ hai quyền tối thiểu NET_ADMIN và NET_RAW.",
-        "− Lưu trữ tạm của Prometheus": "− Cảnh báo đa kênh (Alertmanager): Dữ liệu Prometheus đã được lưu bền vững trên PersistentVolumeClaim (local-path) kèm 4 luật cảnh báo tự động; phương án tối ưu tiếp theo là kết nối thêm Alertmanager để gửi thông báo ra email hoặc Telegram/Slack.",
+        "− Điểm nghẽn đơn lẻ (SPOF)": "− Khôi phục nhanh và bền vững trạng thái: Bộ điều khiển vnf-resource-manager đã nâng lên 2 bản sao Active-Standby dùng Lease kết hợp lưu trạng thái vào ConfigMap; vnf-firewall tự động nạp lại danh sách chặn SOAR từ ConfigMap soar-state sau khi khởi động lại. Để đạt chuyển mạch không rớt gói ở tầng L3 có thể bổ sung thêm cặp Keepalived VRRP song song kèm conntrackd.",
+        "− Cảnh báo đa kênh (Alertmanager):": "− Cảnh báo và đóng gói vòng đời: Hệ thống đã tích hợp Alertmanager nối với 5 luật cảnh báo của Prometheus, bật xác thực hai chiều mTLS tới vnf-backend và đóng gói thành Helm Chart chuẩn; khi đưa vào vận hành thực tế chỉ cần điền khóa API Telegram/Slack và mở rộng thành Kubernetes Operator (CRD).",
+        "− Lưu trữ tạm của Prometheus": "− Cảnh báo và đóng gói vòng đời: Hệ thống đã tích hợp Alertmanager nối với 5 luật cảnh báo của Prometheus, bật xác thực hai chiều mTLS tới vnf-backend và đóng gói thành Helm Chart chuẩn; khi đưa vào vận hành thực tế chỉ cần điền khóa API Telegram/Slack và mở rộng thành Kubernetes Operator (CRD).",
         "− Co giãn đồng tỷ lệ giữa vnf-lb": "− Tối ưu hóa đa cụm và phần cứng chuyên dụng: Hệ thống đã tách tỷ lệ co giãn độc lập giữa vnf-lb và vnf-backend kèm dự báo EWMA+Trend; ở môi trường nhà mạng có thể bổ sung card mạng hỗ trợ DPDK/SR-IOV để tăng tốc độ xử lý gói tin cấp phần cứng.",
     }
     for pref, new_line in lim_updates.items():
