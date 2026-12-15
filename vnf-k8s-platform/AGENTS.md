@@ -1,17 +1,18 @@
 # AGENTS.md — vnf-k8s-platform
 
-Đồ án tốt nghiệp: <span style="color:#3b82f6">Nền tảng ảo hóa và quản lý tài nguyên VNF trên Kubernetes (k3s)</span> theo chuẩn <span style="color:#3b82f6">ETSI NFV / CNF</span>. Hệ thống chạy cục bộ trên `WSL2 Ubuntu 24.04` (khoảng 3.8 GiB RAM), có kịch bản cụm 3 node `k3d` và tự động kiểm chứng 3 job trên <span style="color:#3b82f6">GitHub Actions</span>.
+Đồ án tốt nghiệp: <span style="color:#3b82f6">Nền tảng ảo hóa và quản lý tài nguyên VNF trên Kubernetes (k3s)</span> theo chuẩn <span style="color:#3b82f6">ETSI NFV / CNF</span>. Hệ thống chạy cục bộ trên `WSL2 Ubuntu 24.04` (tối ưu tới 6 GiB RAM), có kịch bản cụm 3 node `k3d`, đóng gói <span style="color:#3b82f6">Helm Chart v2.0</span> và tự động kiểm chứng 3 job trên <span style="color:#3b82f6">GitHub Actions</span>.
 
 ## 1. Bản đồ thư mục dự án
 
 | Thư mục | Vai trò chính |
 | :--- | :--- |
-| `infra/` | Cài `k3s`, `Multus CNI` (kèm `tuning` plugin), cô lập tài nguyên (`ResourceQuota`, `LimitRange`) và cụm đa node. |
-| `vnfs/` | Mã nguồn và manifest chuỗi VNF: `traffic-client`, `vnf-firewall` (gồm `xdp_filter.c`), `vnf-router`, `vnf-lb` (TLS 1.3), `vnf-backend`. |
-| `monitoring/` | `Prometheus` (PVC + 4 luật cảnh báo `alerts.yml`) và `Grafana` kèm dashboard dựng sẵn. |
-| `resource-manager/` | Bộ điều khiển tự co giãn vòng kín <span style="color:#3b82f6">MAPE-K</span> (Reactive & Predictive) và <span style="color:#3b82f6">Mini-SOAR</span> viết bằng Python nhẹ. |
-| `benchmarks/` | Bộ kịch bản đo `01`–`05`, `07`–`09`, sinh biểu đồ `06-generate-charts.py` và kết quả tại `benchmarks/results/`. |
-| `scripts/` | Đồng bộ WSL2 (`sync-to-wsl.ps1`), triển khai (`deploy-all-wsl.sh`), cập nhật Word (`update-thesis-report.py`) và demo bảo vệ (`live-demo.sh`). |
+| `infra/` | Cài `k3s`, `Multus CNI` (kèm `tuning` plugin), cô lập tài nguyên (`ResourceQuota`, `LimitRange`, `NetworkPolicy`) và cụm đa node. |
+| `vnfs/` | Mã nguồn và manifest chuỗi VNF: `traffic-client`, `vnf-firewall` (`xdp_filter.c`, SOAR TTL + `ConfigMap`), `vnf-router`, `vnf-lb` (TLS 1.3 + L7 Stick-Tables), `vnf-backend` (mTLS `:8443`). |
+| `monitoring/` | `Prometheus` (PVC + 5 luật `alerts.yml`), `Alertmanager` (`:30093`) và `Grafana` (`:30300`) kèm dashboard dựng sẵn. |
+| `resource-manager/` | Bộ điều khiển vòng kín <span style="color:#3b82f6">HA MAPE-K</span> (`2 replicas` Lease Leader Election + `ConfigMap vnf-rm-state`, hỗ trợ `reactive`, `predictive` và `seasonal-hybrid` `Holt-Winters + CUSUM`). |
+| `charts/` | Gói quản trị vòng đời chuẩn <span style="color:#3b82f6">Helm Chart</span> (`charts/vnf-k8s-platform/`) kiểm định bằng `helm lint` & `helm template`. |
+| `benchmarks/` | Bộ kịch bản đo `01`–`05`, `07`–`10`, sinh 9 biểu đồ `06-generate-charts.py` và kết quả tại `benchmarks/results/`. |
+| `scripts/` | Đồng bộ WSL2 (`sync-to-wsl.ps1`), triển khai kèm CA nội bộ mTLS (`deploy-all-wsl.sh`), cập nhật Word (`update-thesis-report.py`) và demo bảo vệ (`live-demo.sh`). |
 | `docs/` | Tài liệu tiếng Việt giải thích quy trình Agent, kiến trúc, thành phần và câu hỏi phản biện. |
 
 ## 2. Quy định dự án (Definition of Done)
